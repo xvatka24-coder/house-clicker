@@ -555,7 +555,14 @@ local clickTimes = {}
 local SAVE_INTERVAL = 60
 local MAX_OFFLINE_SECONDS = 8 * 60 * 60
 local MAX_QUEST_STAGE = 100
-local dataStore = DataStoreService:GetDataStore("HouseClicker_PlayerData_v1")
+-- Если API сохранений недоступен, игра всё равно запускается (без сохранения).
+local dataStoreOk, dataStore = pcall(function()
+	return DataStoreService:GetDataStore("HouseClicker_PlayerData_v1")
+end)
+if not dataStoreOk then
+	warn("House Clicker: DataStore недоступен: " .. tostring(dataStore))
+	dataStore = nil
+end
 
 local plotsFolder = workspace:FindFirstChild("HousePlots")
 if not plotsFolder then
@@ -638,6 +645,9 @@ end
 
 local function loadPlayerData(player)
 	local key = "Player_" .. player.UserId
+	if not dataStore then
+		return normalizeData(nil), false
+	end
 	for attempt = 1, 3 do
 		local ok, result = pcall(function()
 			return dataStore:GetAsync(key)
@@ -747,7 +757,7 @@ end
 
 local function savePlayer(player)
 	local st = states[player]
-	if not st or not st.canSave or st.saving then
+	if not st or not st.canSave or st.saving or not dataStore then
 		return false
 	end
 	st.saving = true
@@ -848,7 +858,10 @@ local function setupPlayer(player)
 	end
 end
 
-buildVillage()
+local villageOk, villageErr = pcall(buildVillage)
+if not villageOk then
+	warn("House Clicker: не удалось построить деревню: " .. tostring(villageErr))
+end
 
 Players.PlayerAdded:Connect(function(player)
 	task.spawn(setupPlayer, player)
