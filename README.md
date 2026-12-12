@@ -1,27 +1,27 @@
-# Дом-Кликер (Roblox)
+# House Clicker (Roblox)
 
-Кликаешь — получаешь монеты → покупаешь улучшения → дом растёт и хорошеет.
-Дальше — магазин с питомцами, жители деревни и перерождение за стады.
+Click to earn coins, buy upgrades and grow your house. Then explore the shop,
+talk to villagers and rebirth for studs.
 
-## Файлы
+## Files
 
-- `src/server/Game.server.luau` — экономика, задания, магазин, разговоры, перерождение, сохранение.
-- `src/server/World.luau` — остров, деревня, магазин, бортик по краю и гуляющие жители.
-- `src/server/Build.luau` — постройка дома игрока и украшений из магазина.
-- `src/client/HouseGui.client.luau` — интерфейс: клик, улучшения, задания, магазин, перерождение.
-- `src/shared/Config.luau` — цены, награды, товары и формулы.
-- `default.project.json` — раскладка файлов для Rojo.
+- `src/server/Game.server.luau` — economy, quests, shop, villager chats, rebirths, saving.
+- `src/server/World.luau` — island, village, shop building, statues, villagers and the day/night cycle.
+- `src/server/Build.luau` — the player's house and the shop ornaments.
+- `src/client/HouseGui.client.luau` — interface: click, upgrades, quests, shop, rebirth, sprint.
+- `src/shared/Config.luau` — prices, rewards, goods and formulas.
+- `default.project.json` — Rojo layout.
 
-Rojo синхронизирует файлы с Roblox Studio: серверные скрипты — в `ServerScriptService/Server`,
-клиентский — в `StarterPlayer/StarterPlayerScripts/Client`.
+Rojo syncs the files into Roblox Studio: server scripts into `ServerScriptService/Server`,
+the client script into `StarterPlayer/StarterPlayerScripts/Client`.
 
-## Запуск на ПК (один раз)
+## Running on a PC (once)
 
-1. Установи git, если его нет:
+1. Install git if needed:
 ```
 winget install Git.Git
 ```
-2. На Рабочем столе:
+2. On the Desktop:
 ```
 git clone https://github.com/xvatka24-coder/house-clicker.git clicker
 ```
@@ -31,74 +31,84 @@ cd clicker
 ```
 C:\Users\sviatoslav\Desktop\rojo\rojo.exe serve
 ```
-3. В Roblox Studio открой место и нажми **Rojo → Connect** (порт `34872`).
+3. In Roblox Studio open your place and press **Rojo → Connect** (port `34872`).
 
-Обновления: `git pull` в папке `clicker`; подключённый Rojo сам обновит Studio.
+To update: `git pull` inside `clicker`; connected Rojo refreshes Studio on its own.
 
-## Правила игры
+## Game rules
 
-- **КЛИК** — монеты. Сила клика растёт с уровнем дома: новый уровень стоит примерно 120 кликов.
-- Шанс крита 10%, крит даёт тройную награду.
-- **УЛУЧШИТЬ ДОМ** — следующий уровень дома, дом становится больше.
-- Пассивный доход — часть силы клика, усиленная дроном и автокликером.
-- Максимум дома — 15 уровень.
+- **CLICK** earns coins. Click power scales with the house level, so a new level costs about 120 clicks.
+- 10% crit chance, a crit pays triple.
+- **UPGRADE HOUSE** buys the next level, the house grows.
+- Passive income is a share of click power, boosted by the drone and the auto clicker.
+- The house maxes out at level 15.
 
-## Улучшения (кнопка «УЛУЧШЕНИЯ»)
+## Day and night
 
-| Улучшение | Что даёт |
+- A full cycle lasts 6 minutes: day, twilight, night.
+- Clicks are worth **x1.5 during the day** and **x0.7 at night**.
+- Street lamps and lanterns only light up at night.
+
+## Sprint
+
+- Hold **Shift** to sprint (30 studs/s instead of 16).
+
+## Upgrades (UPGRADES button)
+
+| Upgrade | What it does |
 |---|---|
-| Автокликер | +0.6 клика в секунду за уровень |
-| Дрон-сборщик | +15% к доходу за уровень |
-| Дворецкий | +12% к силе клика за уровень |
-| Садовник | сажает дерево во дворе |
-| Фонарщик | ставит фонарь у дорожки |
-| Фонтан во дворе | фонтан перед домом |
+| Auto Clicker | +0.6 clicks per second per level |
+| Collector Drone | +15% income per level |
+| Butler | +12% click power per level |
+| Gardener | plants a tree in the yard |
+| Lamp Lighter | puts a lamp along the path |
+| Garden Fountain | a fountain in front of the house |
 
-## Магазин (кнопка «МАГАЗИН» или вывеска в деревне)
+## Shop (SHOP button or the village sign)
 
-| Товар | Что даёт |
+| Item | What it does |
 |---|---|
-| Собака | бегает за тобой по двору, +20% к доходу |
-| Кот | сидит на крыльце, +20% к клику |
-| Статуя | украшает двор, +12% к доходу за уровень |
-| Флаг дома | флаг на крыше, +10% к клику за уровень |
+| Dog | follows you around, +20% income |
+| Cat | naps on the porch, +20% click power |
+| Statue | yard ornament, +12% income per level |
+| House Flag | flag on the roof, +10% click power per level |
 
-Покупки из магазина не сбрасываются при перерождении.
+Shop purchases are never lost on rebirth.
 
-## Перерождение и стады
+## Rebirth and studs
 
-- Кнопка «ПЕРЕРОЖДЕНИЕ» доступна с 10 уровня дома.
-- Дом, монеты и улучшения сбрасываются, а ты получаешь стады.
-- Каждый стад даёт +10% к силе клика и доходу.
-- Чем выше был уровень и больше улучшений, тем больше стадов: `(уровень − 9) × (1 + сумма улучшений × 0.12)`.
+- The REBIRTH button unlocks at house level 10.
+- A rebirth resets the house, coins and upgrades and grants studs.
+- Each stud gives +10% click power and income.
+- More level and more upgrades means more studs: `(level − 9) × (1 + upgrade sum × 0.12)`.
 
-## Жители и задания
+## Villagers and quests
 
-- Шесть жителей ходят по площади, к лавке и по переулку. Подойди и нажми **E** — они расскажут что-нибудь и дадут монет (один раз за жителя).
-- Семь серий заданий: клики, улучшение дома, покупки улучшений, заработок, разговоры, покупки в магазине и перерождения. Награду нужно забрать вручную в меню «ЗАДАНИЯ» или у доски заказов.
+- Six villagers walk around the plaza, to the shop and along the lane. Walk up and press **E** — they say a line and hand out coins (once per villager).
+- Seven quest chains: clicks, house upgrades, upgrade purchases, earnings, talks, shop purchases and rebirths. Rewards are claimed by hand in the QUESTS menu or at the quest board.
 
-## Сохранение
+## Saving
 
-- Монеты, уровень дома, улучшения, магазин, стады, перерождения и задания хранятся в Roblox DataStore: автосохранение раз в 45 секунд, при выходе и закрытии сервера.
-- При возвращении начисляется доход за время отсутствия, максимум за 4 часа.
-- Чтобы сохранения работали: **File → Publish to Roblox**, затем **Game Settings → Security → Enable Studio Access to API Services**.
-- Если DataStore недоступен, игра всё равно запускается, но прогресс не сохраняется — об этом будет сообщение.
+- Coins, house level, upgrades, shop goods, studs, rebirths and quests live in a Roblox DataStore: autosave every 45 seconds, plus on leave and on server shutdown.
+- Time away earns offline income, up to 4 hours.
+- For saving to work: **File → Publish to Roblox**, then **Game Settings → Security → Enable Studio Access to API Services**.
+- If the DataStore is unavailable the game still runs, but progress is not saved and a message says so.
 
-## Мир
+## World
 
-- Остров 1400×400 стадов с каменным бортиком и невидимыми стенами: с края не упасть.
-- Деревня в центре: площадь с колодцем, доска заданий, четыре дома соседей, лавка-магазин, лавочки, фонари и деревья.
-- Участки игроков стоят позади деревни ровным рядом.
-- Что появляется на участке с уровнем дома:
+- A compact island with a stone rim and invisible walls, so nobody falls off the edge.
+- The plaza sits right next to the player plots: a well, the quest board, marble statues, four neighbour houses, the shop building, benches, lamps and trees.
+- Village houses are solid: walls block movement, the doorway has a stop just inside, so houses cannot be entered.
+- What appears on the plot as the house grows:
 
-| Уровень | Что появляется |
+| Level | What appears |
 |---|---|
-| 1 | фундамент, корпус, дверь, окна, крыльцо, цветники и дорожка |
-| 3 | второй ярус с окнами |
-| 4 | труба с дымом |
-| 6 | балкон |
-| 8 | гараж |
-| 9 | сад |
-| 10 | забор с проходом и золотая крыша |
-| 11 | бассейн |
-| 12 | фонтан и фонари |
+| 1 | foundation, walls, door, windows, porch, flower beds and path |
+| 3 | second storey with windows |
+| 4 | chimney with smoke |
+| 6 | balcony |
+| 8 | garage |
+| 9 | garden |
+| 10 | fence with a gate and a golden roof |
+| 11 | pool |
+| 12 | fountain and lamps |
