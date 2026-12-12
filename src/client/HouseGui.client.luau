@@ -317,25 +317,38 @@ local function refresh(state)
 	end
 end
 
+-- Сначала отправляем клик на сервер, и только потом анимации:
+-- если анимация сломается, монеты всё равно начислятся.
 clickBtn.MouseButton1Click:Connect(function()
-	pressAnim(clickScale, clickBtn, function()
-		return Color3.fromRGB(96, 232, 158)
-	end)
-	clickSound.Play()
-	floatPlus(current.clickPower)
 	clickRemote:FireServer()
+
+	local ok = pcall(function()
+		pressAnim(clickScale, clickBtn, function()
+			return Color3.fromRGB(96, 232, 158)
+		end)
+	end)
+	if ok then
+		pcall(function()
+			clickSound.Play()
+		end)
+		pcall(floatPlus, current.clickPower)
+	end
 end)
 
 upgradeBtn.MouseButton1Click:Connect(function()
+	upgradeRemote:FireServer()
+
 	if not upgradeBtn:GetAttribute("CanUpgrade") then
-		showPopup("Не хватает " .. formatNumber((current.nextCost or 0) - current.coins))
+		pcall(showPopup, "Нужно " .. formatNumber(math.max((current.nextCost or 0) - current.coins, 0)))
 		return
 	end
-	pressAnim(upgradeScale, upgradeBtn, function()
-		return upgradeBtn:GetAttribute("CanUpgrade") and Color3.fromRGB(252, 216, 120)
-			or Color3.fromRGB(72, 70, 62)
+
+	pcall(function()
+		pressAnim(upgradeScale, upgradeBtn, function()
+			return upgradeBtn:GetAttribute("CanUpgrade") and Color3.fromRGB(252, 216, 120)
+				or Color3.fromRGB(72, 70, 62)
+		end)
 	end)
-	upgradeRemote:FireServer()
 end)
 
 stateRemote.OnClientEvent:Connect(refresh)
