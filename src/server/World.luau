@@ -1,23 +1,29 @@
 --!nocheck
--- Мир игры: остров с границей, деревня, магазин и гуляющие жители.
--- Модуль возвращает готовый мир и список жителей.
+-- World builder: compact island, plaza next to the player plot, solid buildings,
+-- walking villagers and a day/night cycle with lamps that only shine at night.
 
+local Lighting = game:GetService("Lighting")
 local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
 
 local World = {}
 
--- Участки игроков стоят позади деревни, в один ряд вдоль острова.
-World.PLOT_Z = 150
-World.PLOT_SPACING = 110
+-- Plots sit right behind the plaza, close to the village.
+World.PLOT_Z = 92
+World.PLOT_SPACING = 104
+World.SPAWN = CFrame.new(0, 4, 26)
 
 function World.plotBase(index)
-	local column = index % 10
-	local row = math.floor(index / 10)
-	return CFrame.new((column - 4.5) * World.PLOT_SPACING, 0, World.PLOT_Z + row * 20)
+	local column = index % 6
+	local row = math.floor(index / 6)
+	return CFrame.new((column - 2.5) * World.PLOT_SPACING, 0, World.PLOT_Z + row * 96)
 end
 
 ---------------------------------------------------------------------
--- Палитра
+-- Palette
 ---------------------------------------------------------------------
 local STONE = Color3.fromRGB(178, 176, 170)
 local STONE2 = Color3.fromRGB(146, 144, 138)
@@ -32,11 +38,12 @@ local LEAF = Color3.fromRGB(72, 148, 80)
 local LEAF2 = Color3.fromRGB(52, 116, 62)
 local WATER = Color3.fromRGB(74, 160, 212)
 local GRASS = Color3.fromRGB(98, 148, 86)
-local CLOTH = Color3.fromRGB(206, 96, 82)
 local SIGN = Color3.fromRGB(238, 196, 84)
+local MARBLE = Color3.fromRGB(232, 228, 216)
+local GOLD_METAL = Color3.fromRGB(238, 196, 84)
 
 ---------------------------------------------------------------------
--- Примитивы
+-- Primitives
 ---------------------------------------------------------------------
 local function part(parent, size, cf, color, material, transparency)
 	local p = Instance.new("Part")
@@ -53,8 +60,14 @@ local function part(parent, size, cf, color, material, transparency)
 	return p
 end
 
+local function solid(parent, size, cf, color, material)
+	local p = part(parent, size, cf, color, material)
+	p.CanCollide = true
+	return p
+end
+
 local function cyl(parent, size, cf, color, material)
-	-- Цилиндр Roblox направлен вдоль X, поворачиваем ось Y вверх.
+	-- Roblox cylinders point along X, so turn the Y axis upwards.
 	local p = part(parent, Vector3.new(size.Y, size.X, size.Z),
 		cf * CFrame.Angles(0, 0, math.rad(90)), color, material)
 	p.Shape = Enum.PartType.Cylinder
@@ -67,17 +80,23 @@ local function ball(parent, size, cf, color, material)
 	return p
 end
 
-local function lamp(parent, cf)
-	local glow = ball(parent, Vector3.new(1.1, 1.1, 1.1), cf, WARM, Enum.Material.Neon)
+-- Lamps are collected and lit only at night.
+local lamps = {}
+
+local function lamp(parent, cf, scale)
+	scale = scale or 1
+	local glow = ball(parent, Vector3.new(1.1 * scale, 1.1 * scale, 1.1 * scale), cf, WARM, Enum.Material.Neon)
+	glow.Transparency = 1
 	local light = Instance.new("PointLight")
-	light.Brightness = 2.5
-	light.Range = 26
+	light.Brightness = 0
+	light.Range = 30 * scale
 	light.Color = WARM
 	light.Parent = glow
+	lamps[#lamps + 1] = { glow = glow, light = light }
 	return glow
 end
 
-local function sign(parent, cf, size, text, textColor, bgColor)
+local function signBoard(parent, cf, size, text, textColor, bgColor)
 	local board = part(parent, size, cf, bgColor or WOOD_DARK, Enum.Material.Wood)
 	local face = Instance.new("SurfaceGui")
 	face.Face = Enum.NormalId.Front
@@ -95,13 +114,50 @@ local function sign(parent, cf, size, text, textColor, bgColor)
 end
 
 ---------------------------------------------------------------------
--- Постройки деревни
+-- Village buildings
 ---------------------------------------------------------------------
+
+-- A house with a hollow doorway: walls are solid, the doorway is walkable
+-- and there is an invisible stop just inside so nobody enters.
 local function villageHouse(parent, base, w, h, d, wallColor, roofColor)
-	part(parent, Vector3.new(w + 1.2, 1, d + 1.2), base * CFrame.new(0, 0.5, 0), STONE, Enum.Material.Concrete)
-	part(parent, Vector3.new(w, h, d), base * CFrame.new(0, 1 + h / 2, 0), wallColor, Enum.Material.Plaster)
-	part(parent, Vector3.new(w + 1.6, 0.5, d + 1.6), base * CFrame.new(0, 1 + h + 0.25, 0), roofColor, Enum.Material.Slate)
-	part(parent, Vector3.new(2.6, 3.8, 0.3), base * CFrame.new(0, 1 + 1.9, d / 2 + 0.15), WOOD_DARK, Enum.Material.Wood)
+	solid(parent, Vector3.new(w + 1.2, 1, d + 1.2), base * CFrame.new(0, 0.5, 0), STONE, Enum.Material.Concrete)
+
+	local wallT = 0.8
+	local doorW = 4.4
+	local floorY = 1
+	local bodyH = h - 1
+
+	-- front wall in two pieces, leaving the doorway
+	for _, sx in ipairs({ -1, 1 }) do
+		local pieceW = (w - doorW) / 2
+		solid(parent, Vector3.new(pieceW, bodyH, wallT),
+			base * CFrame.new(sx * (doorW / 2 + pieceW / 2), floorY + bodyH / 2, d / 2 - wallT / 2),
+			wallColor, Enum.Material.Plaster)
+	end
+	-- lintel above the door
+	solid(parent, Vector3.new(doorW, bodyH - 5.4, wallT),
+		base * CFrame.new(0, floorY + bodyH - (bodyH - 5.4) / 2, d / 2 - wallT / 2), wallColor, Enum.Material.Plaster)
+
+	-- back and side walls
+	solid(parent, Vector3.new(w, bodyH, wallT),
+		base * CFrame.new(0, floorY + bodyH / 2, -(d / 2 - wallT / 2)), wallColor, Enum.Material.Plaster)
+	for _, sx in ipairs({ -1, 1 }) do
+		solid(parent, Vector3.new(wallT, bodyH, d - wallT * 2),
+			base * CFrame.new(sx * (w / 2 - wallT / 2), floorY + bodyH / 2, 0), wallColor, Enum.Material.Plaster)
+	end
+
+	-- invisible stop inside the doorway, so the house cannot be entered
+	local blocker = part(parent, Vector3.new(doorW, 2, 0.6),
+		base * CFrame.new(0, floorY + 1, d / 2 - 1.6), wallColor, Enum.Material.SmoothPlastic, 1)
+	blocker.CanCollide = true
+
+	-- roof
+	solid(parent, Vector3.new(w + 1.6, 0.5, d + 1.6),
+		base * CFrame.new(0, 1 + h + 0.25, 0), roofColor, Enum.Material.Slate)
+
+	-- door frame and windows
+	part(parent, Vector3.new(doorW + 0.6, 0.3, 0.35),
+		base * CFrame.new(0, floorY + 5.4, d / 2 + 0.1), WOOD_DARK, Enum.Material.Wood)
 	for _, x in ipairs({ -w * 0.3, w * 0.3 }) do
 		part(parent, Vector3.new(2.2, 2.4, 0.3), base * CFrame.new(x, 1 + h * 0.62, d / 2 + 0.15),
 			WARM, Enum.Material.Neon, 0.35)
@@ -130,6 +186,9 @@ end
 local function lampPost(parent, base)
 	part(parent, Vector3.new(0.3, 8, 0.3), base * CFrame.new(0, 4, 0), STONE2, Enum.Material.Metal)
 	lamp(parent, base * CFrame.new(0, 8.7, 0))
+	-- lantern housing so the lamp post reads as a real object
+	part(parent, Vector3.new(1.4, 0.3, 1.4), base * CFrame.new(0, 9.5, 0), STONE2, Enum.Material.Metal)
+	part(parent, Vector3.new(1.4, 0.3, 1.4), base * CFrame.new(0, 7.9, 0), STONE2, Enum.Material.Metal)
 end
 
 local function well(parent, base)
@@ -143,14 +202,14 @@ end
 local function questBoard(parent, base)
 	part(parent, Vector3.new(0.35, 3.4, 0.35), base * CFrame.new(-2.4, 1.7, 0), WOOD, Enum.Material.Wood)
 	part(parent, Vector3.new(0.35, 3.4, 0.35), base * CFrame.new(2.4, 1.7, 0), WOOD, Enum.Material.Wood)
-	local board = sign(parent, base * CFrame.new(0, 3.25, 0), Vector3.new(5.4, 3.1, 0.4),
-		"ДОСКА ЗАДАНИЙ", WOOD_DARK, WALL2)
+	local board = signBoard(parent, base * CFrame.new(0, 3.25, 0), Vector3.new(5.4, 3.1, 0.4),
+		"QUEST BOARD", WOOD_DARK, WALL2)
 	part(parent, Vector3.new(6.4, 0.35, 1.2), base * CFrame.new(0, 5.05, 0), ROOF, Enum.Material.Slate)
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "QuestBoardPrompt"
-	prompt.ActionText = "Открыть задания"
-	prompt.ObjectText = "Доска заказов"
+	prompt.ActionText = "Open quests"
+	prompt.ObjectText = "Quest board"
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = 14
 	prompt.RequiresLineOfSight = false
@@ -158,27 +217,48 @@ local function questBoard(parent, base)
 end
 
 local function shopBuilding(parent, base)
-	local w, h, d = 24, 9, 16
-	part(parent, Vector3.new(w + 2, 1, d + 2), base * CFrame.new(0, 0.5, 0), STONE, Enum.Material.Concrete)
-	part(parent, Vector3.new(w, h, d), base * CFrame.new(0, 1 + h / 2, 0), WALL2, Enum.Material.Plaster)
-	part(parent, Vector3.new(w + 2, 0.6, d + 2), base * CFrame.new(0, 1 + h + 0.3, 0), ROOF_GOLD, Enum.Material.Slate)
+	local w, h, d = 26, 10, 18
+	solid(parent, Vector3.new(w + 2, 1, d + 2), base * CFrame.new(0, 0.5, 0), STONE, Enum.Material.Concrete)
 
-	for _, x in ipairs({ -w * 0.28, w * 0.28 }) do
-		part(parent, Vector3.new(4, 3.6, 0.35), base * CFrame.new(x, 1 + h * 0.58, d / 2 + 0.18),
+	local wallT = 0.8
+	local doorW = 6
+	local floorY = 1
+	local bodyH = h - 1
+
+	for _, sx in ipairs({ -1, 1 }) do
+		local pieceW = (w - doorW) / 2
+		solid(parent, Vector3.new(pieceW, bodyH, wallT),
+			base * CFrame.new(sx * (doorW / 2 + pieceW / 2), floorY + bodyH / 2, d / 2 - wallT / 2),
+			WALL2, Enum.Material.Plaster)
+	end
+	solid(parent, Vector3.new(doorW, bodyH - 6.4, wallT),
+		base * CFrame.new(0, floorY + bodyH - (bodyH - 6.4) / 2, d / 2 - wallT / 2), WALL2, Enum.Material.Plaster)
+	solid(parent, Vector3.new(w, bodyH, wallT),
+		base * CFrame.new(0, floorY + bodyH / 2, -(d / 2 - wallT / 2)), WALL2, Enum.Material.Plaster)
+	for _, sx in ipairs({ -1, 1 }) do
+		solid(parent, Vector3.new(wallT, bodyH, d - wallT * 2),
+			base * CFrame.new(sx * (w / 2 - wallT / 2), floorY + bodyH / 2, 0), WALL2, Enum.Material.Plaster)
+	end
+
+	local blocker = part(parent, Vector3.new(doorW, 2, 0.6),
+		base * CFrame.new(0, floorY + 1, d / 2 - 1.8), WALL2, Enum.Material.SmoothPlastic, 1)
+	blocker.CanCollide = true
+
+	solid(parent, Vector3.new(w + 2, 0.6, d + 2), base * CFrame.new(0, 1 + h + 0.3, 0), ROOF_GOLD, Enum.Material.Slate)
+
+	for _, x in ipairs({ -w * 0.32, w * 0.32 }) do
+		part(parent, Vector3.new(4, 3.6, 0.35), base * CFrame.new(x, 1 + h * 0.6, d / 2 + 0.18),
 			WARM, Enum.Material.Neon, 0.3)
 	end
 
-	-- вход: дверной проём и ступенька
-	part(parent, Vector3.new(5, 6, 0.4), base * CFrame.new(0, 1 + 3, d / 2 + 0.2), WOOD_DARK, Enum.Material.Wood)
-	part(parent, Vector3.new(6, 0.5, 2), base * CFrame.new(0, 0.25, d / 2 + 1.2), STONE2, Enum.Material.Concrete)
+	part(parent, Vector3.new(doorW + 1, 0.4, 2.4), base * CFrame.new(0, 0.2, d / 2 + 1), STONE2, Enum.Material.Concrete)
 
-	-- вывеска над входом
-	local banner = sign(parent, base * CFrame.new(0, 1 + h + 1.6, d / 2 + 0.1), Vector3.new(16, 2.8, 0.4),
-		"МАГАЗИН", WOOD_DARK, SIGN)
+	local banner = signBoard(parent, base * CFrame.new(0, 1 + h + 1.6, d / 2 + 0.1), Vector3.new(18, 2.8, 0.4),
+		"SHOP", WOOD_DARK, SIGN)
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "ShopPrompt"
-	prompt.ActionText = "Открыть магазин"
-	prompt.ObjectText = "Магазин деревни"
+	prompt.ActionText = "Open shop"
+	prompt.ObjectText = "Village shop"
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = 14
 	prompt.RequiresLineOfSight = false
@@ -186,7 +266,45 @@ local function shopBuilding(parent, base)
 end
 
 ---------------------------------------------------------------------
--- Жители: ходят по маршруту, каждый со своим шагом
+-- Statues: a small monument corner on the plaza
+---------------------------------------------------------------------
+local function heroStatue(parent, base, scale)
+	scale = scale or 1
+	cyl(parent, Vector3.new(5 * scale, 1.2 * scale, 5 * scale),
+		base * CFrame.new(0, 0.6 * scale, 0), STONE, Enum.Material.Concrete)
+	cyl(parent, Vector3.new(3.6 * scale, 0.6 * scale, 3.6 * scale),
+		base * CFrame.new(0, 1.5 * scale, 0), MARBLE, Enum.Material.Marble)
+
+	local plinth = 1.8 * scale
+	part(parent, Vector3.new(2.6 * scale, plinth, 2.6 * scale),
+		base * CFrame.new(0, 1.8 * scale + plinth / 2, 0), MARBLE, Enum.Material.Marble)
+
+	-- body, head, raised arm and sword
+	local bodyY = 1.8 * scale + plinth + 2.6 * scale
+	part(parent, Vector3.new(1.6 * scale, 2.8 * scale, 1 * scale),
+		base * CFrame.new(0, bodyY, 0), MARBLE, Enum.Material.Marble)
+	ball(parent, Vector3.new(1.3 * scale, 1.3 * scale, 1.3 * scale),
+		base * CFrame.new(0, bodyY + 2.05 * scale, 0), MARBLE, Enum.Material.Marble)
+	part(parent, Vector3.new(0.55 * scale, 2.4 * scale, 0.55 * scale),
+		base * CFrame.new(-1.1 * scale, bodyY + 0.6 * scale, 0) * CFrame.Angles(0, 0, math.rad(28)),
+		MARBLE, Enum.Material.Marble)
+	part(parent, Vector3.new(0.55 * scale, 2.4 * scale, 0.55 * scale),
+		base * CFrame.new(1.15 * scale, bodyY + 0.7 * scale, 0) * CFrame.Angles(0, 0, math.rad(-20)),
+		MARBLE, Enum.Material.Marble)
+	for _, sx in ipairs({ -1, 1 }) do
+		part(parent, Vector3.new(0.6 * scale, 2.6 * scale, 0.6 * scale),
+			base * CFrame.new(sx * 0.45 * scale, 1.8 * scale + plinth + 1.3 * scale, 0),
+			MARBLE, Enum.Material.Marble)
+	end
+	part(parent, Vector3.new(0.18 * scale, 3.6 * scale, 0.18 * scale),
+		base * CFrame.new(1.1 * scale, bodyY + 3.4 * scale, 0), GOLD_METAL, Enum.Material.Metal)
+
+	lamp(parent, base * CFrame.new(-3.2 * scale, 2 * scale, 0), 0.8)
+	lamp(parent, base * CFrame.new(3.2 * scale, 2 * scale, 0), 0.8)
+end
+
+---------------------------------------------------------------------
+-- Villagers
 ---------------------------------------------------------------------
 local npcs = {}
 
@@ -194,14 +312,15 @@ local function buildNpc(parent, startCF, shirt, pants, skin, path, phase)
 	local model = Instance.new("Model")
 	model.Name = "Villager"
 
-	local body = part(model, Vector3.new(1.5, 2, 0.9), startCF, shirt, Enum.Material.Fabric)
+	-- Rounded body built from a ball and a cylinder for a softer look.
+	local body = part(model, Vector3.new(1.5, 2, 0.95), startCF, shirt, Enum.Material.Fabric)
 	body.Name = "Body"
 	model.PrimaryPart = body
-	part(model, Vector3.new(1.15, 1.15, 1.15), startCF, skin, Enum.Material.SmoothPlastic).Name = "Head"
-	part(model, Vector3.new(0.5, 0.5, 0.5), startCF, WOOD_DARK, Enum.Material.Fabric).Name = "Hair"
+	part(model, Vector3.new(1.2, 1.2, 1.2), startCF, skin, Enum.Material.SmoothPlastic).Name = "Head"
+	part(model, Vector3.new(0.62, 0.5, 0.62), startCF, WOOD_DARK, Enum.Material.Fabric).Name = "Hair"
 
 	local limb = function(name, color)
-		local p = part(model, Vector3.new(0.55, 1.6, 0.55), startCF, color, Enum.Material.Fabric)
+		local p = part(model, Vector3.new(0.5, 1.6, 0.5), startCF, color, Enum.Material.Fabric)
 		p.Name = name
 		return p
 	end
@@ -212,8 +331,8 @@ local function buildNpc(parent, startCF, shirt, pants, skin, path, phase)
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "TalkPrompt"
-	prompt.ActionText = "Поговорить"
-	prompt.ObjectText = "Житель"
+	prompt.ActionText = "Talk"
+	prompt.ObjectText = "Villager"
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = 12
 	prompt.RequiresLineOfSight = false
@@ -237,16 +356,15 @@ local function buildNpc(parent, startCF, shirt, pants, skin, path, phase)
 		position = startCF.Position,
 		lookAt = startCF.LookVector,
 		speed = 6 + math.random() * 3,
-		name = "Житель",
 	}
 	return model
 end
 
--- Плавное движение жителей: модель не падает и не проваливается.
 local function startNpcs()
 	for _, npc in ipairs(npcs) do
 		npc.position = npc.path[1]
 	end
+
 	RunService.Heartbeat:Connect(function(dt)
 		for _, npc in ipairs(npcs) do
 			local target = npc.path[npc.index]
@@ -269,15 +387,16 @@ local function startNpcs()
 
 			local swing = npc.waiting > 0 and 0 or math.sin(npc.phase) * 0.5
 			local bob = npc.waiting > 0 and 0 or math.abs(math.sin(npc.phase)) * 0.12
-			local root = CFrame.new(npc.position + Vector3.new(0, 1.2 + bob, 0), npc.position + npc.lookAt + Vector3.new(0, 1.2 + bob, 0))
+			local root = CFrame.new(npc.position + Vector3.new(0, 1.2 + bob, 0),
+				npc.position + npc.lookAt + Vector3.new(0, 1.2 + bob, 0))
 
 			npc.body.CFrame = root + Vector3.new(0, 0.5, 0)
 			npc.head.CFrame = root + Vector3.new(0, 2.05, 0)
-			npc.hair.CFrame = root + Vector3.new(0, 2.6, 0)
-			npc.armL.CFrame = root * CFrame.new(-1.05, 1.8, 0) * CFrame.Angles(-swing, 0, 0) * CFrame.new(0, -0.8, 0)
-			npc.armR.CFrame = root * CFrame.new(1.05, 1.8, 0) * CFrame.Angles(swing, 0, 0) * CFrame.new(0, -0.8, 0)
-			npc.legL.CFrame = root * CFrame.new(-0.4, 0, 0) * CFrame.Angles(swing, 0, 0) * CFrame.new(0, -0.8, 0)
-			npc.legR.CFrame = root * CFrame.new(0.4, 0, 0) * CFrame.Angles(-swing, 0, 0) * CFrame.new(0, -0.8, 0)
+			npc.hair.CFrame = root + Vector3.new(0, 2.55, 0)
+			npc.armL.CFrame = root * CFrame.new(-1.02, 1.8, 0) * CFrame.Angles(-swing, 0, 0) * CFrame.new(0, -0.8, 0)
+			npc.armR.CFrame = root * CFrame.new(1.02, 1.8, 0) * CFrame.Angles(swing, 0, 0) * CFrame.new(0, -0.8, 0)
+			npc.legL.CFrame = root * CFrame.new(-0.36, 0, 0) * CFrame.Angles(swing, 0, 0) * CFrame.new(0, -0.8, 0)
+			npc.legR.CFrame = root * CFrame.new(0.36, 0, 0) * CFrame.Angles(-swing, 0, 0) * CFrame.new(0, -0.8, 0)
 		end
 	end)
 end
@@ -295,16 +414,16 @@ local function spawnNpcs(parent)
 	local pants = Color3.fromRGB(52, 58, 74)
 
 	local plaza = {
-		Vector3.new(-22, 0, -22), Vector3.new(22, 0, -22),
-		Vector3.new(22, 0, 22), Vector3.new(-22, 0, 22),
+		Vector3.new(-16, 0, -14), Vector3.new(16, 0, -14),
+		Vector3.new(16, 0, 14), Vector3.new(-16, 0, 14),
 	}
 	local shopPath = {
-		Vector3.new(0, 0, -60), Vector3.new(-18, 0, -30),
-		Vector3.new(-6, 0, 10), Vector3.new(-18, 0, -30),
+		Vector3.new(0, 0, -34), Vector3.new(-12, 0, -20),
+		Vector3.new(-4, 0, 6), Vector3.new(-12, 0, -20),
 	}
 	local lanePath = {
-		Vector3.new(-60, 0, 62), Vector3.new(-10, 0, 74),
-		Vector3.new(40, 0, 62), Vector3.new(-10, 0, 54),
+		Vector3.new(-46, 0, 44), Vector3.new(-8, 0, 54),
+		Vector3.new(34, 0, 44), Vector3.new(-8, 0, 34),
 	}
 
 	local specs = {
@@ -319,102 +438,157 @@ local function spawnNpcs(parent)
 end
 
 ---------------------------------------------------------------------
--- Граница острова: за неё нельзя выйти и с неё нельзя упасть
+-- Island edge: visible rim, invisible walls
 ---------------------------------------------------------------------
 local function buildFence(parent, halfW, halfD)
-	-- Невидимые стены по краю: с острова нельзя упасть.
 	for _, z in ipairs({ -halfD, halfD }) do
-		local wall = part(parent, Vector3.new(halfW * 2, 80, 2), CFrame.new(0, 40, z), GRASS, Enum.Material.Grass, 1)
-		wall.CanCollide = true
+		solid(parent, Vector3.new(halfW * 2, 80, 2), CFrame.new(0, 40, z), GRASS, Enum.Material.Grass)
 	end
 	for _, x in ipairs({ -halfW, halfW }) do
-		local wall = part(parent, Vector3.new(2, 80, halfD * 2), CFrame.new(x, 40, 0), GRASS, Enum.Material.Grass, 1)
-		wall.CanCollide = true
+		solid(parent, Vector3.new(2, 80, halfD * 2), CFrame.new(x, 40, 0), GRASS, Enum.Material.Grass)
 	end
 
-	-- Низкий каменный бортик по краю: видно, где кончается земля.
 	local rimH, rimT = 2.4, 1.6
 	for _, z in ipairs({ -halfD + rimT / 2, halfD - rimT / 2 }) do
-		local rim = part(parent, Vector3.new(halfW * 2, rimH, rimT), CFrame.new(0, rimH / 2, z), STONE2, Enum.Material.Concrete)
-		rim.CanCollide = true
+		solid(parent, Vector3.new(halfW * 2, rimH, rimT), CFrame.new(0, rimH / 2, z), STONE2, Enum.Material.Concrete)
 	end
 	for _, x in ipairs({ -halfW + rimT / 2, halfW - rimT / 2 }) do
-		local rim = part(parent, Vector3.new(rimT, rimH, halfD * 2 - rimT * 2), CFrame.new(x, rimH / 2, 0),
+		solid(parent, Vector3.new(rimT, rimH, halfD * 2 - rimT * 2), CFrame.new(x, rimH / 2, 0),
 			STONE2, Enum.Material.Concrete)
-		rim.CanCollide = true
 	end
 end
 
 ---------------------------------------------------------------------
--- Сборка мира
+-- Day and night
+---------------------------------------------------------------------
+local worldFolder
+local clockTime = 8
+
+local function applyLighting(ct)
+	Lighting.ClockTime = ct
+	local day = Config.daylight(ct)
+	-- Sky tint and brightness follow the cycle.
+	Lighting.Brightness = 0.6 + day * 1.6
+	Lighting.OutdoorAmbient = Color3.fromRGB(42, 48, 64):Lerp(Color3.fromRGB(128, 132, 140), day)
+	Lighting.Ambient = Color3.fromRGB(30, 34, 48):Lerp(Color3.fromRGB(78, 80, 86), day)
+
+	local lit = day < 0.35
+	for _, entry in ipairs(lamps) do
+		if lit then
+			entry.glow.Transparency = 0
+			entry.light.Brightness = 2.6
+		else
+			entry.glow.Transparency = 1
+			entry.light.Brightness = 0
+		end
+	end
+end
+
+local function startDayCycle()
+	task.spawn(function()
+		while true do
+			task.wait(1)
+			clockTime = (clockTime + 24 / Config.DAY_LENGTH) % 24
+			applyLighting(clockTime)
+		end
+	end)
+end
+
+---------------------------------------------------------------------
+-- Build
 ---------------------------------------------------------------------
 function World.build()
 	local old = workspace:FindFirstChild("Village")
 	if old then
 		old:Destroy()
 	end
+	lamps = {}
 
-	local folder = Instance.new("Folder")
-	folder.Name = "Village"
-	folder.Parent = workspace
+	-- The baseplate spawn is replaced by our own spawn point on the plaza.
+	local defaultSpawn = workspace:FindFirstChildOfClass("SpawnLocation")
+	if defaultSpawn then
+		defaultSpawn:Destroy()
+	end
 
-	local halfW, halfD = 700, 200
-	local ground = part(folder, Vector3.new(halfW * 2, 8, halfD * 2), CFrame.new(0, -4, 0), GRASS, Enum.Material.Grass)
-	ground.CanCollide = true
-	buildFence(folder, halfW, halfD)
+	worldFolder = Instance.new("Folder")
+	worldFolder.Name = "Village"
+	worldFolder.Parent = workspace
 
-	-- площадь из каменных плит
+	local spawn = Instance.new("SpawnLocation")
+	spawn.Name = "PlazaSpawn"
+	spawn.Size = Vector3.new(10, 0.4, 10)
+	spawn.CFrame = World.SPAWN
+	spawn.Anchored = true
+	spawn.CanCollide = false
+	spawn.Transparency = 1
+	spawn.Neutral = true
+	spawn.Duration = 0
+	spawn.Parent = worldFolder
+
+	local halfW, halfD = 260, 165
+	local ground = solid(worldFolder, Vector3.new(halfW * 2, 8, halfD * 2), CFrame.new(0, -4, 0),
+		GRASS, Enum.Material.Grass)
+	_ = ground
+	buildFence(worldFolder, halfW, halfD)
+
+	-- plaza tiles
 	for x = -3, 3 do
 		for z = -3, 3 do
-			part(folder, Vector3.new(7.8, 0.16, 7.8), CFrame.new(x * 8, 0.2, z * 8), STONE2, Enum.Material.Concrete)
+			solid(worldFolder, Vector3.new(7.8, 0.3, 7.8), CFrame.new(x * 8, 0.15, z * 8), STONE2, Enum.Material.Concrete)
 		end
 	end
 
-	well(folder, CFrame.new(0, 0, 0))
-	questBoard(folder, CFrame.new(-40, 0, 0) * CFrame.Angles(0, math.rad(90), 0))
-	shopBuilding(folder, CFrame.new(0, 0, -95))
+	well(worldFolder, CFrame.new(0, 0, 0))
+	questBoard(worldFolder, CFrame.new(-30, 0, 0) * CFrame.Angles(0, math.rad(90), 0))
+	shopBuilding(worldFolder, CFrame.new(-64, 0, -24) * CFrame.Angles(0, math.rad(90), 0))
 
-	-- дорожка от площади к участкам
-	for i = 0, 5 do
-		part(folder, Vector3.new(7, 0.14, 6), CFrame.new(0, 0.18, 62 + i * 7), STONE2, Enum.Material.Concrete)
+	-- statue corner on the plaza
+	heroStatue(worldFolder, CFrame.new(30, 0, -12), 1)
+	heroStatue(worldFolder, CFrame.new(62, 0, 30), 1.2)
+
+	-- path from the plaza to the plots
+	for i = 0, 4 do
+		solid(worldFolder, Vector3.new(8, 0.22, 6), CFrame.new(0, 0.11, 40 + i * 7), STONE2, Enum.Material.Concrete)
 	end
 
-	villageHouse(folder, CFrame.new(-120, 0, -50), 22, 10, 16, WALL, ROOF)
-	villageHouse(folder, CFrame.new(120, 0, -50), 18, 9, 14, WALL2, ROOF_GOLD)
-	villageHouse(folder, CFrame.new(-132, 0, 40), 26, 11, 16, WALL, ROOF)
-	villageHouse(folder, CFrame.new(132, 0, 40), 20, 10, 15, WALL2, ROOF)
+	villageHouse(worldFolder, CFrame.new(-92, 0, 62), 22, 11, 16, WALL, ROOF)
+	villageHouse(worldFolder, CFrame.new(92, 0, 62), 20, 10, 15, WALL2, ROOF_GOLD)
+	villageHouse(worldFolder, CFrame.new(-104, 0, -62), 26, 12, 16, WALL, ROOF)
+	villageHouse(worldFolder, CFrame.new(104, 0, -62), 20, 10, 15, WALL2, ROOF)
 
 	for _, spec in ipairs({
-		{ Vector3.new(-16, 0, -30), 0 }, { Vector3.new(16, 0, -30), 0 },
-		{ Vector3.new(-16, 0, 30), 180 }, { Vector3.new(16, 0, 30), 180 },
+		{ Vector3.new(-22, 0, -30), 0 }, { Vector3.new(22, 0, -30), 0 },
+		{ Vector3.new(-22, 0, 26), 180 }, { Vector3.new(22, 0, 26), 180 },
 	}) do
-		bench(folder, CFrame.new(spec[1]) * CFrame.Angles(0, math.rad(spec[2]), 0))
+		bench(worldFolder, CFrame.new(spec[1]) * CFrame.Angles(0, math.rad(spec[2]), 0))
 	end
 
 	for _, c in ipairs({
-		Vector3.new(-46, 0, -40), Vector3.new(46, 0, -40),
-		Vector3.new(-46, 0, 46), Vector3.new(46, 0, 46),
-		Vector3.new(-70, 0, -78), Vector3.new(70, 0, -78),
-		Vector3.new(-70, 0, 80), Vector3.new(70, 0, 80),
-		Vector3.new(-190, 0, 20), Vector3.new(190, 0, 20),
+		Vector3.new(-40, 0, -34), Vector3.new(40, 0, -34),
+		Vector3.new(-40, 0, 34), Vector3.new(40, 0, 34),
+		Vector3.new(-16, 0, 44), Vector3.new(16, 0, 44),
+		Vector3.new(-70, 0, 20), Vector3.new(70, 0, 20),
 	}) do
-		lampPost(folder, CFrame.new(c))
+		lampPost(worldFolder, CFrame.new(c))
 	end
 
 	for _, spec in ipairs({
-		{ Vector3.new(-95, 0, 75), 1.2 }, { Vector3.new(95, 0, 72), 1.1 },
-		{ Vector3.new(-175, 0, -95), 1.0 }, { Vector3.new(178, 0, -92), 1.3 },
-		{ Vector3.new(-215, 0, 95), 0.9 }, { Vector3.new(215, 0, 92), 1.15 },
-		{ Vector3.new(-240, 0, 6), 1.0 }, { Vector3.new(240, 0, 4), 1.05 },
-		{ Vector3.new(62, 0, -130), 1.05 }, { Vector3.new(-62, 0, -132), 0.95 },
+		{ Vector3.new(-72, 0, 6), 1.1 }, { Vector3.new(76, 0, -4), 1.05 },
+		{ Vector3.new(-140, 0, 40), 1.0 }, { Vector3.new(140, 0, 34), 1.2 },
+		{ Vector3.new(-150, 0, -90), 0.95 }, { Vector3.new(148, 0, -96), 1.1 },
+		{ Vector3.new(-190, 0, 70), 1.0 }, { Vector3.new(190, 0, 66), 1.05 },
+		{ Vector3.new(-60, 0, 108), 1.0 }, { Vector3.new(60, 0, 108), 1.1 },
+		{ Vector3.new(-170, 0, 130), 1.0 }, { Vector3.new(170, 0, 130), 1.0 },
 	}) do
-		tree(folder, CFrame.new(spec[1]), spec[2])
+		tree(worldFolder, CFrame.new(spec[1]), spec[2])
 	end
 
-	spawnNpcs(folder)
+	spawnNpcs(worldFolder)
 	startNpcs()
+	startDayCycle()
+	applyLighting(clockTime)
 
-	return folder
+	return worldFolder
 end
 
 return World

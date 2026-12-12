@@ -190,15 +190,17 @@ function Build.house(model, st, base)
 	end
 
 	-- Фундамент на земле, ступень соединяет его с крыльцом.
-	part(model, Vector3.new(w + 1.6 * mag, floorY, d + 1.6 * mag),
+	local foundation = part(model, Vector3.new(w + 1.6 * mag, floorY, d + 1.6 * mag),
 		base * CFrame.new(0, floorY / 2, 0), STONE, Enum.Material.Concrete)
+	foundation.CanCollide = true
 	local stepH = floorY
 	part(model, Vector3.new(5 * mag, stepH, 1.4 * mag),
-		base * CFrame.new(0, stepH / 2, frontZ + 4.1 * mag), STONE2, Enum.Material.Concrete)
+		base * CFrame.new(0, stepH / 2, frontZ + 4.1 * mag), STONE2, Enum.Material.Concrete).CanCollide = true
 
-	-- Корпус: один сплошной объём.
+	-- Корпус: сплошной объём с коллизией, внутрь дома не зайти.
 	local bodyY = floorY + h / 2
 	local body = part(model, Vector3.new(w, h, d), base * CFrame.new(0, bodyY, 0), WALL, Enum.Material.Plaster)
+	body.CanCollide = true
 	local bodyTop = floorY + h
 
 	-- Угловые балки, цоколь и карниз вровень с гранями.
@@ -241,13 +243,13 @@ function Build.house(model, st, base)
 	local porchD = 3.4 * mag
 	local porchY = floorY
 	part(model, Vector3.new(4.6 * mag, 0.3 * mag, porchD),
-		base * CFrame.new(0, porchY, frontZ + porchD / 2), WOOD, Enum.Material.Wood)
+		base * CFrame.new(0, porchY, frontZ + porchD / 2), WOOD, Enum.Material.Wood).CanCollide = true
 	for sx = -1, 1, 2 do
 		part(model, Vector3.new(0.4 * mag, 4 * mag, 0.4 * mag),
-			base * CFrame.new(sx * 1.9 * mag, porchY + 2 * mag, frontZ + porchD), WOOD, Enum.Material.Wood)
+			base * CFrame.new(sx * 1.9 * mag, porchY + 2 * mag, frontZ + porchD), WOOD, Enum.Material.Wood).CanCollide = true
 	end
 	part(model, Vector3.new(5.2 * mag, 0.3 * mag, porchD + 0.6 * mag),
-		base * CFrame.new(0, porchY + 4 * mag, frontZ + porchD / 2), roofColor, Enum.Material.Slate)
+		base * CFrame.new(0, porchY + 4 * mag, frontZ + porchD / 2), roofColor, Enum.Material.Slate).CanCollide = true
 
 	-- Цветники по сторонам от входа.
 	local flowerColors = {
@@ -279,7 +281,7 @@ function Build.house(model, st, base)
 	local uw, ud, uh = w * 0.6, d * 0.6, h * 0.55
 	if level >= 3 then
 		local uY = roofTop + uh / 2
-		part(model, Vector3.new(uw, uh, ud), base * CFrame.new(0, uY, 0), WALL2, Enum.Material.Plaster)
+		part(model, Vector3.new(uw, uh, ud), base * CFrame.new(0, uY, 0), WALL2, Enum.Material.Plaster).CanCollide = true
 		for sx = -1, 1, 2 do
 			for sz = -1, 1, 2 do
 				part(model, Vector3.new(t, uh, t),

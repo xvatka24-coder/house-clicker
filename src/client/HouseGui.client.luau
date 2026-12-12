@@ -1,10 +1,12 @@
 --!nocheck
--- Клиент «Дом-Кликер»: монеты, клик, улучшения, задания, магазин и перерождение.
+-- Client for House Clicker: coins, clicking, upgrades, quests, shop and rebirth.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local ProximityPromptService = game:GetService("ProximityPromptService")
+local UserInputService = game:GetService("UserInputService")
+local ContextActionService = game:GetService("ContextActionService")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -46,7 +48,7 @@ local BLUE_STROKE = Color3.fromRGB(150, 210, 255)
 local PURPLE = Color3.fromRGB(168, 132, 240)
 
 ---------------------------------------------------------------------
--- Вспомогательные функции
+-- Helpers
 ---------------------------------------------------------------------
 local function formatNumber(n)
 	n = math.floor((n or 0) + 0.5)
@@ -149,13 +151,13 @@ local function setGlow(s, active)
 end
 
 ---------------------------------------------------------------------
--- Верхняя карточка
+-- Top card
 ---------------------------------------------------------------------
 local card = Instance.new("Frame")
 card.Name = "Card"
 card.AnchorPoint = Vector2.new(0.5, 0)
 card.Position = UDim2.new(0.5, 0, 0, 12)
-card.Size = UDim2.new(0, 306, 0, 118)
+card.Size = UDim2.new(0, 320, 0, 136)
 card.BackgroundColor3 = DARK
 card.BackgroundTransparency = 0.08
 card.Parent = gui
@@ -194,11 +196,21 @@ local studsLabel = makeLabel(card, {
 	TextXAlignment = Enum.TextXAlignment.Center,
 })
 
+local timeLabel = makeLabel(card, {
+	Name = "TimeOfDay",
+	Position = UDim2.new(0, 0, 0, 82),
+	Size = UDim2.new(1, 0, 0, 14),
+	Text = "",
+	TextSize = 11,
+	TextColor3 = Color3.fromRGB(214, 196, 150),
+	TextXAlignment = Enum.TextXAlignment.Center,
+})
+
 local barBg = Instance.new("Frame")
 barBg.Name = "BarBg"
 barBg.AnchorPoint = Vector2.new(0.5, 0)
-barBg.Position = UDim2.new(0.5, 0, 0, 84)
-barBg.Size = UDim2.new(0, 250, 0, 8)
+barBg.Position = UDim2.new(0.5, 0, 0, 100)
+barBg.Size = UDim2.new(0, 260, 0, 8)
 barBg.BackgroundColor3 = Color3.fromRGB(46, 50, 62)
 barBg.BorderSizePixel = 0
 barBg.Parent = card
@@ -214,7 +226,7 @@ gradient(barFill, Color3.fromRGB(120, 240, 170), Color3.fromRGB(48, 168, 108), 0
 
 local barText = makeLabel(card, {
 	Name = "BarText",
-	Position = UDim2.new(0, 0, 0, 96),
+	Position = UDim2.new(0, 0, 0, 112),
 	Size = UDim2.new(1, 0, 0, 14),
 	Text = "",
 	TextSize = 10,
@@ -229,13 +241,13 @@ coinValue.Changed:Connect(function(value)
 end)
 
 ---------------------------------------------------------------------
--- Кнопки снизу
+-- Bottom buttons
 ---------------------------------------------------------------------
 local clickBtn = makeButton(gui, {
 	Name = "ClickButton",
 	AnchorPoint = Vector2.new(0.5, 1),
-	Position = UDim2.new(0.5, -100, 1, -24),
-	Size = UDim2.new(0, 150, 0, 150),
+	Position = UDim2.new(0.5, -102, 1, -22),
+	Size = UDim2.new(0, 148, 0, 148),
 	BackgroundColor3 = GREEN,
 	Text = "",
 })
@@ -247,7 +259,7 @@ makeLabel(clickBtn, {
 	Position = UDim2.new(0, 0, 0.5, -26),
 	Size = UDim2.new(1, 0, 0, 32),
 	Font = Enum.Font.GothamBlack,
-	Text = "КЛИК",
+	Text = "CLICK",
 	TextSize = 28,
 	TextXAlignment = Enum.TextXAlignment.Center,
 })
@@ -269,13 +281,13 @@ clickSound.Parent = clickBtn
 local upgradeBtn = makeButton(gui, {
 	Name = "UpgradeButton",
 	AnchorPoint = Vector2.new(0.5, 1),
-	Position = UDim2.new(0.5, 100, 1, -24),
-	Size = UDim2.new(0, 170, 0, 70),
+	Position = UDim2.new(0.5, 104, 1, -22),
+	Size = UDim2.new(0, 172, 0, 70),
 	BackgroundColor3 = GOLD_BTN,
 	Font = Enum.Font.GothamBlack,
-	TextSize = 17,
+	TextSize = 16,
 	TextColor3 = Color3.fromRGB(42, 32, 12),
-	Text = "УЛУЧШИТЬ ДОМ",
+	Text = "UPGRADE HOUSE",
 })
 corner(upgradeBtn, 20)
 stroke(upgradeBtn, Color3.fromRGB(255, 240, 190), 2, 0.3)
@@ -285,19 +297,31 @@ gradient(upgradeBtn, GOLD_BTN, Color3.fromRGB(196, 144, 40), 90)
 local rebirthBtn = makeButton(gui, {
 	Name = "RebirthButton",
 	AnchorPoint = Vector2.new(0.5, 1),
-	Position = UDim2.new(0.5, 100, 1, -104),
-	Size = UDim2.new(0, 170, 0, 42),
+	Position = UDim2.new(0.5, 104, 1, -102),
+	Size = UDim2.new(0, 172, 0, 42),
 	BackgroundColor3 = Color3.fromRGB(86, 64, 132),
 	Font = Enum.Font.GothamBlack,
-	TextSize = 13,
+	TextSize = 12,
 	TextColor3 = Color3.fromRGB(232, 220, 255),
-	Text = "ПЕРЕРОЖДЕНИЕ",
+	Text = "REBIRTH",
 })
 corner(rebirthBtn, 14)
 stroke(rebirthBtn, PURPLE, 2, 0.35)
 
+local sprintLabel = makeLabel(gui, {
+	Name = "SprintHint",
+	AnchorPoint = Vector2.new(1, 1),
+	Position = UDim2.new(1, -12, 1, -150),
+	Size = UDim2.new(0, 200, 0, 18),
+	Text = "Shift to sprint",
+	TextSize = 12,
+	TextColor3 = Color3.fromRGB(220, 230, 245),
+	TextStrokeTransparency = 0.5,
+	TextXAlignment = Enum.TextXAlignment.Right,
+})
+
 ---------------------------------------------------------------------
--- Эффекты клика
+-- Click effects
 ---------------------------------------------------------------------
 local function ring()
 	local r = Instance.new("Frame")
@@ -341,7 +365,7 @@ local function floatText(text, crit)
 	local lbl = makeLabel(clickBtn, {
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5, x, 0, -6),
-		Size = UDim2.new(0, 180, 0, 36),
+		Size = UDim2.new(0, 190, 0, 36),
 		Font = Enum.Font.GothamBlack,
 		Text = text,
 		TextSize = crit and 28 or 24,
@@ -361,16 +385,16 @@ local function floatText(text, crit)
 end
 
 ---------------------------------------------------------------------
--- Панели
+-- Panels
 ---------------------------------------------------------------------
 local function makeToggle(name, text, position, color)
 	local btn = makeButton(gui, {
 		Name = name,
 		Position = position,
-		Size = UDim2.new(0, 118, 0, 36),
+		Size = UDim2.new(0, 116, 0, 36),
 		BackgroundColor3 = color,
 		Text = text,
-		TextSize = 13,
+		TextSize = 12,
 		TextColor3 = Color3.fromRGB(235, 246, 255),
 	})
 	corner(btn, 12)
@@ -378,9 +402,9 @@ local function makeToggle(name, text, position, color)
 	return btn
 end
 
-local upgradesToggle = makeToggle("UpgradesToggle", "УЛУЧШЕНИЯ", UDim2.new(0, 12, 0, 12), Color3.fromRGB(42, 62, 92))
-local questsToggle = makeToggle("QuestsToggle", "ЗАДАНИЯ", UDim2.new(0, 12, 0, 56), Color3.fromRGB(42, 86, 116))
-local shopToggle = makeToggle("ShopToggle", "МАГАЗИН", UDim2.new(0, 12, 0, 100), Color3.fromRGB(96, 78, 40))
+local upgradesToggle = makeToggle("UpgradesToggle", "UPGRADES", UDim2.new(0, 12, 0, 12), Color3.fromRGB(42, 62, 92))
+local questsToggle = makeToggle("QuestsToggle", "QUESTS", UDim2.new(0, 12, 0, 56), Color3.fromRGB(42, 86, 116))
+local shopToggle = makeToggle("ShopToggle", "SHOP", UDim2.new(0, 12, 0, 100), Color3.fromRGB(96, 78, 40))
 local questsToggleStroke = stroke(questsToggle, BLUE_STROKE, 2, 0.6)
 
 local function makePanel(name, title, color)
@@ -435,9 +459,9 @@ local function makePanel(name, title, color)
 	return panel, list, close
 end
 
-local upgradesPanel, upgradesList, upgradesClose = makePanel("Upgrades", "УЛУЧШЕНИЯ", Color3.fromRGB(120, 190, 255))
-local questsPanel, questsList, questsClose = makePanel("QuestPanel", "ДОСКА ЗАДАНИЙ", Color3.fromRGB(110, 190, 240))
-local shopPanel, shopList, shopClose = makePanel("Shop", "МАГАЗИН", Color3.fromRGB(238, 196, 84))
+local upgradesPanel, upgradesList, upgradesClose = makePanel("Upgrades", "UPGRADES", Color3.fromRGB(120, 190, 255))
+local questsPanel, questsList, questsClose = makePanel("QuestPanel", "QUEST BOARD", Color3.fromRGB(110, 190, 240))
+local shopPanel, shopList, shopClose = makePanel("Shop", "SHOP", Color3.fromRGB(238, 196, 84))
 
 local panels = { upgradesPanel, questsPanel, shopPanel }
 
@@ -459,7 +483,7 @@ local function togglePanel(panel)
 end
 
 ---------------------------------------------------------------------
--- Строки списков
+-- List rows
 ---------------------------------------------------------------------
 local rows = {}
 local questRows = {}
@@ -494,7 +518,7 @@ end
 
 local function priceState(btn, cost, coins, maxed, maxedText)
 	if maxed then
-		btn.Text = maxedText or "МАКС"
+		btn.Text = maxedText or "MAX"
 		btn.BackgroundColor3 = GREY_BTN
 		btn.TextColor3 = GREY_TEXT
 		return
@@ -628,7 +652,7 @@ for index, def in ipairs(Config.SHOP) do
 end
 
 ---------------------------------------------------------------------
--- Попап
+-- Popup
 ---------------------------------------------------------------------
 local popup = makeLabel(gui, {
 	Name = "Popup",
@@ -655,11 +679,12 @@ local function showPopup(text)
 end
 
 ---------------------------------------------------------------------
--- Обновление
+-- State refresh
 ---------------------------------------------------------------------
 local current = {
 	coins = 0, level = 1, nextCost = 50, maxLevel = 15, clickPower = 1, income = 0,
 	up = {}, shop = {}, studs = 0, rebirths = 0, rebirthStuds = 0, quests = {},
+	clockTime = 12, daylight = 1, dayMultiplier = 1,
 }
 local barTween
 local coinTween
@@ -667,6 +692,12 @@ local coinTween
 local function flash(frame)
 	frame.BackgroundColor3 = Color3.fromRGB(70, 140, 104)
 	tween(frame, 0.6, { BackgroundColor3 = Color3.fromRGB(32, 38, 52) })
+end
+
+local function clockText(ct)
+	local hour = math.floor(ct) % 24
+	local minute = math.floor((ct % 1) * 60)
+	return string.format("%02d:%02d", hour, minute)
 end
 
 local function refresh(state)
@@ -681,11 +712,24 @@ local function refresh(state)
 	end
 	coinTween = tween(coinValue, 0.35, { Value = current.coins })
 
-	infoLabel.Text = "Ур. " .. tostring(current.level) .. "  ·  клик +" .. formatNumber(current.clickPower)
-		.. "  ·  " .. formatNumber(current.income) .. "/сек"
-	studsLabel.Text = "Стады: " .. formatNumber(current.studs) .. "  ·  перерождений: " .. tostring(current.rebirths)
-		.. "  (×" .. string.format("%.1f", 1 + (current.studs or 0) * 0.1) .. ")"
-	clickHint.Text = "+" .. formatNumber(current.clickPower)
+	infoLabel.Text = "Lvl " .. tostring(current.level) .. "  ·  click +" .. formatNumber(current.clickPower)
+		.. "  ·  " .. formatNumber(current.income) .. "/s"
+	studsLabel.Text = "Studs: " .. formatNumber(current.studs) .. "  ·  rebirths: " .. tostring(current.rebirths)
+		.. "  (x" .. string.format("%.1f", 1 + (current.studs or 0) * 0.1) .. ")"
+
+	local day = current.daylight or 0
+	local phase = day > 0.85 and "Day" or (day > 0.15 and "Dusk dawn" or "Night")
+	if day > 0.85 then
+		phase = "Day"
+	elseif day < 0.15 then
+		phase = "Night"
+	else
+		phase = "Twilight"
+	end
+	timeLabel.Text = clockText(current.clockTime or 12) .. "  ·  " .. phase
+		.. "  ·  click x" .. string.format("%.2f", current.dayMultiplier or 1)
+
+	clickHint.Text = "+" .. formatNumber(current.clickPower * (current.dayMultiplier or 1))
 
 	if barTween then
 		barTween:Cancel()
@@ -694,23 +738,23 @@ local function refresh(state)
 		local progress = math.clamp(current.coins / cost, 0, 1)
 		barText.Text = formatNumber(current.coins) .. " / " .. formatNumber(cost)
 		barTween = tween(barFill, 0.3, { Size = UDim2.new(progress, 0, 1, 0) })
-		upgradeBtn.Text = "УЛУЧШИТЬ ДОМ\n" .. formatNumber(cost)
+		upgradeBtn.Text = "UPGRADE HOUSE\n" .. formatNumber(cost)
 		upgradeBtn.BackgroundColor3 = canUpgrade and GOLD_BTN or GREY_BTN
 		upgradeBtn.TextColor3 = canUpgrade and Color3.fromRGB(42, 32, 12) or GREY_TEXT
 	else
-		barText.Text = "Дом максимального уровня"
+		barText.Text = "House is fully upgraded"
 		barFill.Size = UDim2.new(1, 0, 1, 0)
-		upgradeBtn.Text = "ДОМ\nМАКСИМУМ"
+		upgradeBtn.Text = "HOUSE\nMAXED"
 		upgradeBtn.BackgroundColor3 = GREY_BTN
 		upgradeBtn.TextColor3 = GREY_TEXT
 	end
 	setGlow(upgradeStroke, canUpgrade)
 
 	if current.level >= (current.rebirthMin or 10) then
-		rebirthBtn.Text = "ПЕРЕРОЖДЕНИЕ +" .. formatNumber(current.rebirthStuds)
+		rebirthBtn.Text = "REBIRTH +" .. formatNumber(current.rebirthStuds)
 		rebirthBtn.BackgroundColor3 = Color3.fromRGB(120, 88, 190)
 	else
-		rebirthBtn.Text = "ПЕРЕРОЖДЕНИЕ с " .. tostring(current.rebirthMin or 10) .. " ур."
+		rebirthBtn.Text = "REBIRTH AT LVL " .. tostring(current.rebirthMin or 10)
 		rebirthBtn.BackgroundColor3 = Color3.fromRGB(70, 62, 88)
 	end
 
@@ -720,7 +764,7 @@ local function refresh(state)
 			flash(info.row)
 		end
 		info.level = lv
-		info.levelLabel.Text = "ур. " .. tostring(lv) .. " / " .. tostring(info.def.maxLevel)
+		info.levelLabel.Text = "lvl " .. tostring(lv) .. " / " .. tostring(info.def.maxLevel)
 		priceState(info.buyBtn, Config.upgradeCost(info.def, lv), current.coins, lv >= info.def.maxLevel)
 	end
 
@@ -731,12 +775,12 @@ local function refresh(state)
 		end
 		info.level = lv
 		info.levelLabel.Text = info.def.maxLevel > 1
-			and ("куплено: " .. tostring(lv) .. " / " .. tostring(info.def.maxLevel))
-			or (lv > 0 and "куплено" or "не куплено")
+			and ("owned: " .. tostring(lv) .. " / " .. tostring(info.def.maxLevel))
+			or (lv > 0 and "owned" or "not owned")
 		if info.def.maxLevel > 1 then
 			priceState(info.buyBtn, Config.shopCost(info.def, lv), current.coins, lv >= info.def.maxLevel)
 		elseif lv > 0 then
-			priceState(info.buyBtn, 0, current.coins, true, "ЕСТЬ")
+			priceState(info.buyBtn, 0, current.coins, true, "OWNED")
 		else
 			priceState(info.buyBtn, info.def.cost, current.coins, false)
 		end
@@ -757,11 +801,11 @@ local function refresh(state)
 		local quest = byId[id]
 		if quest then
 			local ratio = math.clamp(quest.progress / math.max(quest.target, 1), 0, 1)
-			view.nameLabel.Text = quest.name .. " · серия " .. tostring(quest.stage)
+			view.nameLabel.Text = quest.name .. " · stage " .. tostring(quest.stage)
 			view.progressLabel.Text = formatNumber(quest.progress) .. " / " .. formatNumber(quest.target)
 				.. "  ·  +" .. formatNumber(quest.reward)
 			tween(view.fill, 0.3, { Size = UDim2.new(ratio, 0, 1, 0) })
-			view.claimBtn.Text = quest.complete and "ЗАБРАТЬ" or "В РАБОТЕ"
+			view.claimBtn.Text = quest.complete and "CLAIM" or "IN PROGRESS"
 			view.claimBtn.BackgroundColor3 = quest.complete and GOLD_BTN or GREY_BTN
 			view.claimBtn.TextColor3 = quest.complete and Color3.fromRGB(45, 34, 12) or GREY_TEXT
 			setGlow(view.glow, quest.complete)
@@ -770,7 +814,68 @@ local function refresh(state)
 end
 
 ---------------------------------------------------------------------
--- Обработчики
+-- Sprint
+---------------------------------------------------------------------
+local sprinting = false
+local baseSpeed, sprintSpeed
+
+local function setSprinting(on)
+	sprinting = on
+	local char = player.Character
+	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		if not baseSpeed then
+			baseSpeed = humanoid.WalkSpeed
+			sprintSpeed = Config.SPRINT_SPEED or (baseSpeed * 1.9)
+		end
+		humanoid.WalkSpeed = on and sprintSpeed or baseSpeed
+	end
+end
+
+local function bindSprint()
+	ContextActionService:BindAction("HouseClickerSprint", function(_, state)
+		if state == Enum.UserInputState.Begin then
+			setSprinting(true)
+		elseif state == Enum.UserInputState.End or state == Enum.UserInputState.Cancel then
+			setSprinting(false)
+		end
+		return Enum.ContextActionResult.Pass
+	end, false, Enum.KeyCode.LeftShift, Enum.KeyCode.RightShift)
+
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if processed then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then
+			setSprinting(true)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then
+			setSprinting(false)
+		end
+	end)
+end
+
+bindSprint()
+
+local function applyWalkSpeed()
+	if sprinting then
+		setSprinting(true)
+	end
+end
+
+player.CharacterAdded:Connect(function(char)
+	local humanoid = char:WaitForChild("Humanoid", 5)
+	if humanoid then
+		baseSpeed = Config.WALK_SPEED or humanoid.WalkSpeed
+		humanoid.WalkSpeed = baseSpeed
+		_ = applyWalkSpeed
+	end
+end)
+
+---------------------------------------------------------------------
+-- Handlers
 ---------------------------------------------------------------------
 clickBtn.MouseButton1Click:Connect(function()
 	clickRemote:FireServer()
@@ -818,7 +923,7 @@ ProximityPromptService.PromptTriggered:Connect(function(prompt)
 end)
 
 clickFxRemote.OnClientEvent:Connect(function(amount, crit)
-	floatText((crit and "КРИТ! +" or "+") .. formatNumber(amount), crit)
+	floatText((crit and "CRIT! +" or "+") .. formatNumber(amount), crit)
 	if crit then
 		coinBurst(6)
 	end

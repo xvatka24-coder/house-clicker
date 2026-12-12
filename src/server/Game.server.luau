@@ -1,12 +1,13 @@
 --!nocheck
--- Сервер «Дом-Кликер».
--- Мир и дом строятся модулями World и Build; здесь — экономика, задания,
--- магазин, разговоры с жителями и перерождение.
+-- House Clicker server.
+-- The world and the house come from the World and Build modules; this script
+-- holds the economy, quests, shop, villager chats and rebirths.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local DataStoreService = game:GetService("DataStoreService")
 local ProximityPromptService = game:GetService("ProximityPromptService")
+local Lighting = game:GetService("Lighting")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
@@ -60,7 +61,7 @@ local dataStoreOk, dataStore = pcall(function()
 	return DataStoreService:GetDataStore("HouseClicker_PlayerData_v2")
 end)
 if not dataStoreOk then
-	warn("House Clicker: DataStore недоступен: " .. tostring(dataStore))
+	warn("House Clicker: DataStore is unavailable: " .. tostring(dataStore))
 	dataStore = nil
 end
 
@@ -167,7 +168,7 @@ local function loadPlayerData(player)
 		if ok then
 			return normalizeData(result), true
 		end
-		warn("House Clicker: не удалось загрузить данные для " .. player.UserId .. ": " .. tostring(result))
+		warn("House Clicker: could not load data for " .. player.UserId .. ": " .. tostring(result))
 		if attempt < 3 then
 			task.wait(attempt)
 		end
@@ -291,6 +292,9 @@ sendState = function(player)
 		rebirthStuds = Config.studsFor(st.level, upgradeSum(st)),
 		rebirthMin = Config.REBIRTH_MIN_LEVEL,
 		quests = getQuestSnapshot(st),
+		clockTime = Lighting.ClockTime,
+		daylight = Config.daylight(Lighting.ClockTime),
+		dayMultiplier = Config.clickMultiplier(Lighting.ClockTime),
 	})
 end
 
@@ -309,7 +313,7 @@ handleClick = function(player)
 	end
 	clickTimes[player] = now
 
-	local amount = clickPowerOf(st)
+	local amount = clickPowerOf(st) * Config.clickMultiplier(Lighting.ClockTime)
 	local crit = math.random() < Config.CRIT_CHANCE
 	if crit then
 		amount *= Config.CRIT_MULTIPLIER
@@ -372,7 +376,7 @@ local function savePlayer(player)
 	end
 	st.saving = false
 	if not ok then
-		warn("House Clicker: не удалось сохранить данные для " .. player.UserId .. ": " .. tostring(err))
+		warn("House Clicker: could not save data for " .. player.UserId .. ": " .. tostring(err))
 	end
 	return ok
 end
@@ -383,7 +387,7 @@ end
 local function placeCharacter(st, character)
 	local hrp = character:FindFirstChild("HumanoidRootPart")
 	if hrp then
-		hrp.CFrame = plotBase(st.index) * CFrame.new(0, 6, 34)
+		hrp.CFrame = World.SPAWN
 	end
 end
 
@@ -436,9 +440,9 @@ local function setupPlayer(player)
 	task.wait(0.5)
 	sendState(player)
 	if not canSave then
-		popupRemote:FireClient(player, "Сохранение недоступно: опубликуй игру и включи API Services")
+		popupRemote:FireClient(player, "Saving is off: publish the game and enable API Services")
 	elseif offlineCoins > 0 then
-		popupRemote:FireClient(player, "Пока тебя не было: +" .. tostring(offlineCoins) .. " монет")
+		popupRemote:FireClient(player, "While you were away: +" .. tostring(offlineCoins) .. " coins")
 	end
 end
 
@@ -447,7 +451,7 @@ end
 ---------------------------------------------------------------------
 local worldOk, worldErr = pcall(World.build)
 if not worldOk then
-	warn("House Clicker: не удалось построить мир: " .. tostring(worldErr))
+	warn("House Clicker: could not build the world: " .. tostring(worldErr))
 end
 
 ---------------------------------------------------------------------
@@ -476,11 +480,11 @@ upgradeRemote.OnServerEvent:Connect(function(player)
 
 	local cost = Config.HOUSE_COSTS[st.level]
 	if not cost then
-		popupRemote:FireClient(player, "Дом уже максимального уровня")
+		popupRemote:FireClient(player, "The house is fully upgraded")
 		return
 	end
 	if st.coins < cost then
-		popupRemote:FireClient(player, "Нужно " .. cost .. " монет")
+		popupRemote:FireClient(player, "You need " .. cost .. " coins")
 		return
 	end
 
@@ -489,7 +493,7 @@ upgradeRemote.OnServerEvent:Connect(function(player)
 	advanceQuest(st, "upgrade", 1)
 	rebuild(st)
 	sendState(player)
-	popupRemote:FireClient(player, "Дом вырос: уровень " .. st.level)
+	popupRemote:FireClient(player, "House upgraded: level " .. st.level)
 end)
 
 buyRemote.OnServerEvent:Connect(function(player, id)
@@ -501,13 +505,13 @@ buyRemote.OnServerEvent:Connect(function(player, id)
 
 	local level = st.up[id] or 0
 	if level >= def.maxLevel then
-		popupRemote:FireClient(player, "Уже максимум")
+		popupRemote:FireClient(player, "Already maxed out")
 		return
 	end
 
 	local cost = Config.upgradeCost(def, level)
 	if st.coins < cost then
-		popupRemote:FireClient(player, "Нужно " .. cost .. " монет")
+		popupRemote:FireClient(player, "You need " .. cost .. " coins")
 		return
 	end
 
@@ -528,13 +532,13 @@ shopRemote.OnServerEvent:Connect(function(player, id)
 
 	local level = st.shop[id] or 0
 	if level >= def.maxLevel then
-		popupRemote:FireClient(player, "Уже куплено")
+		popupRemote:FireClient(player, "Already bought")
 		return
 	end
 
 	local cost = Config.shopCost(def, level)
 	if st.coins < cost then
-		popupRemote:FireClient(player, "Нужно " .. cost .. " монет")
+		popupRemote:FireClient(player, "You need " .. cost .. " coins")
 		return
 	end
 
@@ -543,7 +547,7 @@ shopRemote.OnServerEvent:Connect(function(player, id)
 	advanceQuest(st, "shop", 1)
 	rebuild(st)
 	sendState(player)
-	popupRemote:FireClient(player, "Куплено: " .. def.name)
+	popupRemote:FireClient(player, "Bought: " .. def.name)
 end)
 
 rebirthRemote.OnServerEvent:Connect(function(player)
@@ -552,13 +556,13 @@ rebirthRemote.OnServerEvent:Connect(function(player)
 		return
 	end
 	if st.level < Config.REBIRTH_MIN_LEVEL then
-		popupRemote:FireClient(player, "Перерождение с " .. Config.REBIRTH_MIN_LEVEL .. " уровня дома")
+		popupRemote:FireClient(player, "Rebirth unlocks at house level " .. Config.REBIRTH_MIN_LEVEL)
 		return
 	end
 
 	local gained = Config.studsFor(st.level, upgradeSum(st))
 	if gained <= 0 then
-		popupRemote:FireClient(player, "Пока нечего дать за перерождение")
+		popupRemote:FireClient(player, "Nothing to rebirth for yet")
 		return
 	end
 
@@ -576,7 +580,7 @@ rebirthRemote.OnServerEvent:Connect(function(player)
 
 	rebuild(st)
 	sendState(player)
-	popupRemote:FireClient(player, "Перерождение! +" .. gained .. " стадов")
+	popupRemote:FireClient(player, "Reborn! +" .. gained .. " studs")
 end)
 
 questClaimRemote.OnServerEvent:Connect(function(player, id)
@@ -598,15 +602,15 @@ questClaimRemote.OnServerEvent:Connect(function(player, id)
 	quest.stage = math.min(quest.stage + 1, MAX_QUEST_STAGE)
 	quest.progress = 0
 	sendState(player)
-	popupRemote:FireClient(player, "Задание выполнено: +" .. tostring(reward) .. " монет")
+	popupRemote:FireClient(player, "Quest complete: +" .. tostring(reward) .. " coins")
 end)
 
--- Разговор с жителем: очки доверия и монеты, один раз за жителя.
+-- Talking to a villager: a line and some coins, once per villager.
 local talkLines = {
-	"Слышал, дом у тебя растёт?",
-	"Загляни в лавку, там новинки.",
-	"Перерождёшься — и стадов больше.",
-	"Хорошая погода нынче.",
+	"Nice house you are growing there.",
+	"Check the shop, there is something new.",
+	"Rebirth and you will have more studs.",
+	"Fine weather today.",
 }
 
 -- Персонажи живут в папке Village; у каждого свой номер для ключа разговора.
@@ -641,7 +645,7 @@ ProximityPromptService.PromptTriggered:Connect(function(prompt, player)
 	st.coins = math.min(st.coins + reward, 1e15)
 	advanceQuest(st, "talk", 1)
 	sendState(player)
-	popupRemote:FireClient(player, talkLines[math.random(#talkLines)] .. " (+" .. reward .. " монет)")
+	popupRemote:FireClient(player, talkLines[math.random(#talkLines)] .. " (+" .. reward .. " coins)")
 end)
 
 ---------------------------------------------------------------------
