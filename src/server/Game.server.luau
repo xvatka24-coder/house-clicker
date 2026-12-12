@@ -36,6 +36,8 @@ local buyRemote = ensureRemote("Buy")
 local stateRemote = ensureRemote("State")
 local popupRemote = ensureRemote("Popup")
 local questClaimRemote = ensureRemote("QuestClaim")
+local readyRemote = ensureRemote("Ready")
+local clickFxRemote = ensureRemote("ClickFx")
 
 ---------------------------------------------------------------------
 -- Палитра
@@ -733,7 +735,13 @@ handleClick = function(player)
 		return
 	end
 	clickTimes[player] = now
-	awardCoins(st, Config.clickPower(st.level, (st.up or {}).butler or 0), true)
+	local amount = Config.clickPower(st.level, (st.up or {}).butler or 0)
+	local crit = math.random() < Config.CRIT_CHANCE
+	if crit then
+		amount *= Config.CRIT_MULTIPLIER
+	end
+	awardCoins(st, amount, true)
+	clickFxRemote:FireClient(player, amount, crit)
 	sendState(player)
 end
 
@@ -948,6 +956,12 @@ questClaimRemote.OnServerEvent:Connect(function(player, id)
 	quest.progress = 0
 	sendState(player)
 	popupRemote:FireClient(player, "Задание выполнено: +" .. tostring(reward) .. " монет")
+end)
+
+readyRemote.OnServerEvent:Connect(function(player)
+	if states[player] then
+		sendState(player)
+	end
 end)
 
 task.spawn(function()

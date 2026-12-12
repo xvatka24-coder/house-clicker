@@ -6,6 +6,10 @@ local Config = {}
 Config.MAX_LEVEL = 12
 Config.HOUSE_COSTS = { 50, 150, 400, 1000, 2500, 6000, 15000, 35000, 80000, 200000, 500000 }
 
+-- Клик: шанс крита и его множитель.
+Config.CRIT_CHANCE = 0.1
+Config.CRIT_MULTIPLIER = 3
+
 -- Ветка улучшений (дерево прокачки)
 Config.UPGRADES = {
 	{ id = "autoclick", name = "Автокликер", hint = "+1 автоклик в секунду", cost = 120, growth = 1.55, maxLevel = 10 },
