@@ -30,4 +30,20 @@ function Config.idleIncome(houseLevel, droneLevel, autoclickLevel, clickPowerVal
 	return (houseLevel - 1) * 2 * droneMult + autoclickLevel * clickPowerValue * droneMult
 end
 
+-- Серии заданий продолжаются по мере развития игрока.
+Config.QUESTS = {
+	{ id = "clicks", name = "Практика клика", hint = "Нажми кнопку клика", target = 15, targetGrowth = 1.55, reward = 40, rewardGrowth = 1.5 },
+	{ id = "upgrade", name = "Новоселье", hint = "Улучши уровень дома", target = 1, targetGrowth = 1.5, reward = 80, rewardGrowth = 1.55 },
+	{ id = "buy", name = "Помощники", hint = "Купи улучшение дома", target = 1, targetGrowth = 1.6, reward = 60, rewardGrowth = 1.5 },
+	{ id = "earn", name = "Копилка", hint = "Заработай монеты любым способом", target = 250, targetGrowth = 1.7, reward = 50, rewardGrowth = 1.55 },
+}
+
+function Config.questTarget(def, stage)
+	return math.max(1, math.floor(def.target * def.targetGrowth ^ (stage - 1)))
+end
+
+function Config.questReward(def, stage)
+	return math.max(1, math.floor(def.reward * def.rewardGrowth ^ (stage - 1)))
+end
+
 return Config

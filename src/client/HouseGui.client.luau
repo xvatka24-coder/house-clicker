@@ -4,6 +4,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -17,6 +18,7 @@ local clickRemote = remotes:WaitForChild("Click")
 local upgradeRemote = remotes:WaitForChild("Upgrade")
 local buyRemote = remotes:WaitForChild("Buy")
 local popupRemote = remotes:WaitForChild("Popup")
+local questClaimRemote = remotes:WaitForChild("QuestClaim")
 
 local oldGui = playerGui:FindFirstChild("HouseGui")
 if oldGui then
@@ -282,6 +284,166 @@ for i, def in ipairs(Config.UPGRADES) do
 end
 
 ---------------------------------------------------------------------
+-- Задания у доски и в быстром меню
+---------------------------------------------------------------------
+local questToggle = Instance.new("TextButton")
+questToggle.Name = "QuestToggle"
+questToggle.Position = UDim2.new(0, 18, 0, 178)
+questToggle.Size = UDim2.new(0, 148, 0, 42)
+questToggle.BackgroundColor3 = Color3.fromRGB(42, 86, 116)
+questToggle.AutoButtonColor = false
+questToggle.Font = Enum.Font.GothamBlack
+questToggle.Text = "ЗАДАНИЯ"
+questToggle.TextSize = 15
+questToggle.TextColor3 = Color3.fromRGB(235, 246, 255)
+questToggle.Parent = gui
+corner(questToggle, 14)
+stroke(questToggle, Color3.fromRGB(150, 210, 255), 1.5, 0.3)
+
+local questPanel = Instance.new("Frame")
+questPanel.Name = "QuestPanel"
+questPanel.Position = UDim2.new(0, 18, 0, 230)
+questPanel.Size = UDim2.new(0, 300, 0, 300)
+questPanel.BackgroundColor3 = Color3.fromRGB(20, 27, 38)
+questPanel.BackgroundTransparency = 0.04
+questPanel.Visible = false
+questPanel.Parent = gui
+corner(questPanel, 18)
+stroke(questPanel, Color3.fromRGB(110, 190, 240), 2, 0.35)
+
+local questHeading = Instance.new("TextLabel")
+questHeading.BackgroundTransparency = 1
+questHeading.Position = UDim2.new(0, 14, 0, 10)
+questHeading.Size = UDim2.new(1, -54, 0, 24)
+questHeading.Font = Enum.Font.GothamBlack
+questHeading.Text = "ДОСКА ЗАДАНИЙ"
+questHeading.TextSize = 15
+questHeading.TextColor3 = Color3.fromRGB(180, 225, 255)
+questHeading.TextXAlignment = Enum.TextXAlignment.Left
+questHeading.Parent = questPanel
+
+local questClose = Instance.new("TextButton")
+questClose.Position = UDim2.new(1, -38, 0, 7)
+questClose.Size = UDim2.new(0, 28, 0, 28)
+questClose.BackgroundColor3 = Color3.fromRGB(54, 64, 80)
+questClose.Font = Enum.Font.GothamBold
+questClose.Text = "×"
+questClose.TextSize = 20
+questClose.TextColor3 = Color3.new(1, 1, 1)
+questClose.Parent = questPanel
+corner(questClose, 9)
+
+local questList = Instance.new("ScrollingFrame")
+questList.Name = "QuestList"
+questList.Position = UDim2.new(0, 9, 0, 42)
+questList.Size = UDim2.new(1, -18, 1, -50)
+questList.BackgroundTransparency = 1
+questList.BorderSizePixel = 0
+questList.ScrollBarThickness = 4
+questList.CanvasSize = UDim2.new(0, 0, 0, #Config.QUESTS * 74)
+questList.Parent = questPanel
+
+local questRows = {}
+for index, def in ipairs(Config.QUESTS) do
+	local row = Instance.new("Frame")
+	row.Name = def.id
+	row.Position = UDim2.new(0, 2, 0, (index - 1) * 74)
+	row.Size = UDim2.new(1, -10, 0, 68)
+	row.BackgroundColor3 = Color3.fromRGB(34, 43, 58)
+	row.BackgroundTransparency = 0.08
+	row.Parent = questList
+	corner(row, 11)
+
+	local nameLabel = Instance.new("TextLabel")
+	nameLabel.Name = "Name"
+	nameLabel.BackgroundTransparency = 1
+	nameLabel.Position = UDim2.new(0, 9, 0, 5)
+	nameLabel.Size = UDim2.new(1, -88, 0, 18)
+	nameLabel.Font = Enum.Font.GothamBold
+	nameLabel.Text = def.name
+	nameLabel.TextSize = 13
+	nameLabel.TextColor3 = Color3.fromRGB(240, 245, 252)
+	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+	nameLabel.Parent = row
+
+	local hintLabel = Instance.new("TextLabel")
+	hintLabel.Name = "Hint"
+	hintLabel.BackgroundTransparency = 1
+	hintLabel.Position = UDim2.new(0, 9, 0, 23)
+	hintLabel.Size = UDim2.new(1, -88, 0, 15)
+	hintLabel.Font = Enum.Font.GothamMedium
+	hintLabel.Text = def.hint
+	hintLabel.TextSize = 10
+	hintLabel.TextColor3 = Color3.fromRGB(170, 190, 210)
+	hintLabel.TextXAlignment = Enum.TextXAlignment.Left
+	hintLabel.Parent = row
+
+	local progressLabel = Instance.new("TextLabel")
+	progressLabel.Name = "Progress"
+	progressLabel.BackgroundTransparency = 1
+	progressLabel.Position = UDim2.new(0, 9, 0, 40)
+	progressLabel.Size = UDim2.new(1, -88, 0, 15)
+	progressLabel.Font = Enum.Font.GothamBold
+	progressLabel.Text = "0 / 0 · награда 0"
+	progressLabel.TextSize = 10
+	progressLabel.TextColor3 = Color3.fromRGB(195, 215, 235)
+	progressLabel.TextXAlignment = Enum.TextXAlignment.Left
+	progressLabel.Parent = row
+
+	local progressBg = Instance.new("Frame")
+	progressBg.Position = UDim2.new(0, 9, 0, 58)
+	progressBg.Size = UDim2.new(1, -94, 0, 5)
+	progressBg.BackgroundColor3 = Color3.fromRGB(64, 76, 92)
+	progressBg.BorderSizePixel = 0
+	progressBg.Parent = row
+	corner(progressBg, 3)
+
+	local progressFill = Instance.new("Frame")
+	progressFill.Name = "Fill"
+	progressFill.Size = UDim2.new(0, 0, 1, 0)
+	progressFill.BackgroundColor3 = Color3.fromRGB(88, 205, 150)
+	progressFill.BorderSizePixel = 0
+	progressFill.Parent = progressBg
+	corner(progressFill, 3)
+
+	local claimBtn = Instance.new("TextButton")
+	claimBtn.Name = "Claim"
+	claimBtn.AnchorPoint = Vector2.new(1, 0.5)
+	claimBtn.Position = UDim2.new(1, -7, 0.5, 0)
+	claimBtn.Size = UDim2.new(0, 72, 0, 36)
+	claimBtn.BackgroundColor3 = Color3.fromRGB(68, 78, 94)
+	claimBtn.AutoButtonColor = false
+	claimBtn.Font = Enum.Font.GothamBold
+	claimBtn.Text = "В РАБОТЕ"
+	claimBtn.TextSize = 10
+	claimBtn.TextColor3 = Color3.fromRGB(180, 190, 205)
+	claimBtn.Parent = row
+	corner(claimBtn, 9)
+	claimBtn.MouseButton1Click:Connect(function()
+		questClaimRemote:FireServer(def.id)
+	end)
+
+	questRows[def.id] = {
+		nameLabel = nameLabel,
+		progressLabel = progressLabel,
+		progressFill = progressFill,
+		claimBtn = claimBtn,
+	}
+end
+
+questToggle.MouseButton1Click:Connect(function()
+	questPanel.Visible = not questPanel.Visible
+end)
+questClose.MouseButton1Click:Connect(function()
+	questPanel.Visible = false
+end)
+ProximityPromptService.PromptTriggered:Connect(function(prompt)
+	if prompt.Name == "QuestBoardPrompt" then
+		questPanel.Visible = true
+	end
+end)
+
+---------------------------------------------------------------------
 -- Всплывающие сообщения и «+N»
 ---------------------------------------------------------------------
 local popup = Instance.new("TextLabel")
@@ -350,7 +512,7 @@ end
 -- Обновление интерфейса
 ---------------------------------------------------------------------
 local current = {
-	coins = 0, level = 1, nextCost = 50, maxLevel = 12, clickPower = 1, income = 0, up = {},
+	coins = 0, level = 1, nextCost = 50, maxLevel = 12, clickPower = 1, income = 0, up = {}, quests = {},
 }
 
 local fillTween
@@ -398,6 +560,30 @@ local function refresh(state)
 				or Color3.fromRGB(74, 82, 96)
 			info.buyBtn.TextColor3 = affordable and Color3.fromRGB(16, 32, 24)
 				or Color3.fromRGB(165, 172, 186)
+		end
+	end
+
+	local quests = {}
+	for _, quest in ipairs(current.quests or {}) do
+		quests[quest.id] = quest
+	end
+	for id, view in pairs(questRows) do
+		local quest = quests[id]
+		if quest then
+			local progress = math.clamp(quest.progress / math.max(quest.target, 1), 0, 1)
+			view.nameLabel.Text = quest.name .. " · серия " .. tostring(quest.stage)
+			view.progressLabel.Text = formatNumber(quest.progress) .. "/" .. formatNumber(quest.target)
+				.. " · +" .. formatNumber(quest.reward)
+			view.progressFill.Size = UDim2.new(progress, 0, 1, 0)
+			view.claimBtn.Active = quest.complete
+			view.claimBtn.Text = quest.complete and "ЗАБРАТЬ" or "В РАБОТЕ"
+			view.claimBtn.BackgroundColor3 = quest.complete and Color3.fromRGB(250, 207, 99)
+				or Color3.fromRGB(68, 78, 94)
+			view.claimBtn.TextColor3 = quest.complete and Color3.fromRGB(45, 34, 12)
+				or Color3.fromRGB(180, 190, 205)
+		else
+			view.claimBtn.Active = false
+			view.claimBtn.Text = "ЗАГРУЗКА"
 		end
 	end
 end

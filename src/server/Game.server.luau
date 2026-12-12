@@ -35,6 +35,7 @@ local upgradeRemote = ensureRemote("Upgrade")
 local buyRemote = ensureRemote("Buy")
 local stateRemote = ensureRemote("State")
 local popupRemote = ensureRemote("Popup")
+local questClaimRemote = ensureRemote("QuestClaim")
 
 ---------------------------------------------------------------------
 -- Палитра
@@ -76,7 +77,9 @@ local function part(parent, size, cf, color, material, transparency)
 end
 
 local function cyl(parent, size, cf, color, material)
-	local p = part(parent, size, cf, color, material)
+	-- Roblox-цилиндр направлен вдоль X; поворачиваем ось Y вверх.
+	local p = part(parent, Vector3.new(size.Y, size.X, size.Z),
+		cf * CFrame.Angles(0, 0, math.rad(90)), color, material)
 	p.Shape = Enum.PartType.Cylinder
 	return p
 end
@@ -113,7 +116,7 @@ end
 
 local function tree(parent, base, scale)
 	cyl(parent, Vector3.new(0.7 * scale, 5 * scale, 0.7 * scale),
-		base * CFrame.new(0, 2.5 * scale, 0) * CFrame.Angles(0, 0, math.rad(90)), WOOD, Enum.Material.Wood)
+		base * CFrame.new(0, 2.5 * scale, 0), WOOD, Enum.Material.Wood)
 	ball(parent, Vector3.new(5 * scale, 5 * scale, 5 * scale), base * CFrame.new(0, 5.6 * scale, 0), LEAF, Enum.Material.Grass)
 	ball(parent, Vector3.new(3.4 * scale, 3.4 * scale, 3.4 * scale),
 		base * CFrame.new(1.3 * scale, 4.4 * scale, 0.8 * scale), LEAF2, Enum.Material.Grass)
@@ -152,9 +155,39 @@ local function stall(parent, base)
 	part(parent, Vector3.new(6.6, 0.2, 4), base * CFrame.new(0, 3.5, 0), WALL2, Enum.Material.SmoothPlastic)
 end
 
+local function questBoard(parent, base)
+	part(parent, Vector3.new(0.35, 3.4, 0.35), base * CFrame.new(-2.4, 1.7, 0), WOOD, Enum.Material.Wood)
+	part(parent, Vector3.new(0.35, 3.4, 0.35), base * CFrame.new(2.4, 1.7, 0), WOOD, Enum.Material.Wood)
+	local sign = part(parent, Vector3.new(5.4, 3.1, 0.4), base * CFrame.new(0, 3.25, 0), WOOD_DARK, Enum.Material.Wood)
+	part(parent, Vector3.new(6.4, 0.35, 1.2), base * CFrame.new(0, 5.05, 0), ROOF, Enum.Material.Slate)
+
+	local face = Instance.new("SurfaceGui")
+	face.Face = Enum.NormalId.Front
+	face.CanvasSize = Vector2.new(500, 280)
+	face.Parent = sign
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.fromScale(1, 1)
+	title.BackgroundColor3 = WALL2
+	title.BackgroundTransparency = 0.05
+	title.Text = "ДОСКА ЗАДАНИЙ\nПодойди, чтобы открыть"
+	title.TextColor3 = WOOD_DARK
+	title.TextScaled = true
+	title.Font = Enum.Font.GothamBlack
+	title.Parent = face
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "QuestBoardPrompt"
+	prompt.ActionText = "Открыть задания"
+	prompt.ObjectText = "Доска заказов"
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 12
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = sign
+end
+
 local function well(parent, base)
-	cyl(parent, Vector3.new(4.4, 3, 4.4), base * CFrame.new(0, 1.5, 0) * CFrame.Angles(0, 0, math.rad(90)), STONE, Enum.Material.Concrete)
-	cyl(parent, Vector3.new(3.4, 0.4, 3.4), base * CFrame.new(0, 3.0, 0) * CFrame.Angles(0, 0, math.rad(90)), WATER, Enum.Material.Glass)
+	cyl(parent, Vector3.new(4.4, 3, 4.4), base * CFrame.new(0, 1.5, 0), STONE, Enum.Material.Concrete)
+	cyl(parent, Vector3.new(3.4, 0.4, 3.4), base * CFrame.new(0, 3.0, 0), WATER, Enum.Material.Glass)
 	part(parent, Vector3.new(0.35, 5, 0.35), base * CFrame.new(-1.6, 5.5, 0), WOOD, Enum.Material.Wood)
 	part(parent, Vector3.new(0.35, 5, 0.35), base * CFrame.new(1.6, 5.5, 0), WOOD, Enum.Material.Wood)
 	part(parent, Vector3.new(5, 0.5, 5), base * CFrame.new(0, 8.2, 0), ROOF, Enum.Material.Slate)
@@ -181,6 +214,7 @@ local function buildVillage()
 	end
 
 	well(village, center)
+	questBoard(village, center * CFrame.new(-42, 0, 0) * CFrame.Angles(0, math.rad(-90), 0))
 
 	local houses = {
 		{ CFrame.new(-70, 0, -16), 22, 10, 16, WALL, ROOF },
@@ -244,6 +278,9 @@ end
 ---------------------------------------------------------------------
 -- Дом игрока
 ---------------------------------------------------------------------
+local sendState
+local handleClick
+
 local function buildHouse(model, st, base)
 	model:ClearAllChildren()
 
@@ -259,16 +296,19 @@ local function buildHouse(model, st, base)
 	local winT = 0.28 * mag
 	local glowT = 0.1 * mag
 
-	-- газон, дорожка
-	part(model, Vector3.new(54, 0.12, 48), base * CFrame.new(0, 0.06, 0), GRASS, Enum.Material.Grass)
-	for i = 1, 5 do
-		part(model, Vector3.new(3.4 * mag, 0.1, 2.8), base * CFrame.new(0, 0.13, frontZ + 9 - i * 3.2), STONE2, Enum.Material.Concrete)
+	-- Газон и дорожка: камни идут только от крыльца наружу.
+	part(model, Vector3.new(58, 0.12, 68), base * CFrame.new(0, 0.06, 0), GRASS, Enum.Material.Grass)
+	for i = 1, 6 do
+		part(model, Vector3.new(3.4 * mag, 0.1, 2.8 * mag),
+			base * CFrame.new(0, 0.13, frontZ + (6.2 * mag) + (i - 1) * 3 * mag), STONE2, Enum.Material.Concrete)
 	end
 
-	-- фундамент и ступени (вровень с дорожкой, без пересечений)
-	part(model, Vector3.new(w + 1.6 * mag, floorY * 2, d + 1.6 * mag), base * CFrame.new(0, floorY, 0), STONE, Enum.Material.Concrete)
+	-- Фундамент стоит на земле, а ступень соединяет его с крыльцом.
+	part(model, Vector3.new(w + 1.6 * mag, floorY, d + 1.6 * mag),
+		base * CFrame.new(0, floorY / 2, 0), STONE, Enum.Material.Concrete)
 	local stepH = floorY
-	part(model, Vector3.new(5 * mag, stepH, 1.4 * mag), base * CFrame.new(0, stepH / 2, frontZ + 2.2 * mag), STONE2, Enum.Material.Concrete)
+	part(model, Vector3.new(5 * mag, stepH, 1.4 * mag),
+		base * CFrame.new(0, stepH / 2, frontZ + 4.1 * mag), STONE2, Enum.Material.Concrete)
 
 	-- корпус: один сплошной объём
 	local bodyY = floorY + h / 2
@@ -322,6 +362,20 @@ local function buildHouse(model, st, base)
 	end
 	part(model, Vector3.new(5.2 * mag, 0.3 * mag, porchD + 0.6 * mag),
 		base * CFrame.new(0, porchY + 4 * mag, frontZ + porchD / 2), roofColor, Enum.Material.Slate)
+
+	-- Низкие цветники по сторонам от входа, вне дорожки.
+	local flowerColors = {
+		Color3.fromRGB(244, 112, 132), Color3.fromRGB(255, 208, 96), Color3.fromRGB(176, 132, 232),
+	}
+	for _, sx in ipairs({ -1, 1 }) do
+		local bedBase = base * CFrame.new(sx * 7 * mag, 0, frontZ + porchD / 2)
+		part(model, Vector3.new(3.6 * mag, 0.3 * mag, 1.2 * mag),
+			bedBase * CFrame.new(0, 0.13 * mag, 0), WOOD_DARK, Enum.Material.Wood)
+		for i = -1, 1 do
+			ball(model, Vector3.new(0.8 * mag, 0.8 * mag, 0.8 * mag),
+				bedBase * CFrame.new(i * 0.95 * mag, 0.55 * mag, 0), flowerColors[i + 2], Enum.Material.Grass)
+		end
+	end
 
 	-- плоская крыша с парапетом (лежит на корпусе)
 	local slabH = 0.5 * mag
@@ -394,8 +448,8 @@ local function buildHouse(model, st, base)
 		local gw, gd, gh = 9 * mag, 10 * mag, 5 * mag
 		local gx = w / 2 + gw / 2
 		local gBase = base * CFrame.new(gx, 0, -d * 0.1)
-		part(model, Vector3.new(gw + 1 * mag, floorY * 2, gd + 1 * mag),
-			gBase * CFrame.new(0, floorY, 0), STONE, Enum.Material.Concrete)
+		part(model, Vector3.new(gw + 1 * mag, floorY, gd + 1 * mag),
+			gBase * CFrame.new(0, floorY / 2, 0), STONE, Enum.Material.Concrete)
 		part(model, Vector3.new(gw, gh, gd), gBase * CFrame.new(0, floorY + gh / 2, 0), WALL2, Enum.Material.Plaster)
 		part(model, Vector3.new(gw + 1.2 * mag, 0.4 * mag, gd + 1.2 * mag),
 			gBase * CFrame.new(0, floorY + gh + 0.2 * mag, 0), roofColor, Enum.Material.Slate)
@@ -405,7 +459,7 @@ local function buildHouse(model, st, base)
 
 	-- сад: базовые деревья с 9 уровня + садовник
 	if level >= 9 then
-		local spots = { { -1, 1 }, { 1, -1 }, { -1.3, -0.7 } }
+		local spots = { { -1, 1 }, { 1, -1 }, { -1.1, -0.7 } }
 		for _, s in ipairs(spots) do
 			tree(model, base * CFrame.new(s[1] * (w / 2 + 6 * mag), 0, s[2] * (d / 2 + 5 * mag)), 0.9 * mag)
 		end
@@ -429,9 +483,23 @@ local function buildHouse(model, st, base)
 		for _, z in ipairs({ -halfD, halfD }) do
 			for i = 0, 8 do
 				local x = -halfW + i * (halfW * 2) / 8
-				part(model, Vector3.new(0.22, 1.7 * mag, 0.22), base * CFrame.new(x, 0.85 * mag, z), WOOD, Enum.Material.Wood)
+				local gateOpening = z > 0 and math.abs(x) < 6 * mag
+				if not gateOpening then
+					part(model, Vector3.new(0.22, 1.7 * mag, 0.22),
+						base * CFrame.new(x, 0.85 * mag, z), WOOD, Enum.Material.Wood)
+				end
 			end
-			part(model, Vector3.new(halfW * 2, 0.2, 0.2), base * CFrame.new(0, 1.35 * mag, z), WOOD, Enum.Material.Wood)
+			if z > 0 then
+				local railLength = halfW - 6 * mag
+				for _, side in ipairs({ -1, 1 }) do
+					local railX = side * (6 * mag + railLength / 2)
+					part(model, Vector3.new(railLength, 0.2 * mag, 0.2 * mag),
+						base * CFrame.new(railX, 1.35 * mag, z), WOOD, Enum.Material.Wood)
+				end
+			else
+				part(model, Vector3.new(halfW * 2, 0.2 * mag, 0.2 * mag),
+					base * CFrame.new(0, 1.35 * mag, z), WOOD, Enum.Material.Wood)
+			end
 		end
 	end
 
@@ -453,11 +521,11 @@ local function buildHouse(model, st, base)
 
 	-- фонтан во дворе
 	if (up.fountain or 0) > 0 then
-		local fb = base * CFrame.new(0, 0, frontZ + 13 * mag)
+		local fb = base * CFrame.new(-9 * mag, 0, frontZ + 13 * mag)
 		cyl(model, Vector3.new(5 * mag, 0.8 * mag, 5 * mag),
-			fb * CFrame.new(0, 0.4 * mag, 0) * CFrame.Angles(0, 0, math.rad(90)), STONE, Enum.Material.Concrete)
+			fb * CFrame.new(0, 0.4 * mag, 0), STONE, Enum.Material.Concrete)
 		cyl(model, Vector3.new(4.2 * mag, 0.4 * mag, 4.2 * mag),
-			fb * CFrame.new(0, 0.85 * mag, 0) * CFrame.Angles(0, 0, math.rad(90)), WATER, Enum.Material.Glass)
+			fb * CFrame.new(0, 0.85 * mag, 0), WATER, Enum.Material.Glass)
 		cyl(model, Vector3.new(0.8 * mag, 2.4 * mag, 0.8 * mag), fb * CFrame.new(0, 1.4 * mag, 0), STONE, Enum.Material.Concrete)
 		ball(model, Vector3.new(0.7 * mag, 0.7 * mag, 0.7 * mag), fb * CFrame.new(0, 2.9 * mag, 0), WATER, Enum.Material.Glass)
 	end
@@ -469,9 +537,7 @@ local function buildHouse(model, st, base)
 		cd.Parent = body
 		cd.MouseClick:Connect(function(who)
 			if who == st.player then
-				local cp = Config.clickPower(st.level, (st.up or {}).butler or 0)
-				st.coins += cp
-				sendState(st.player)
+				handleClick(who)
 			end
 		end)
 	end
@@ -484,6 +550,10 @@ local states = {}
 local plotIndex = {}
 local nextIndex = 0
 local clickTimes = {}
+local SAVE_INTERVAL = 60
+local MAX_OFFLINE_SECONDS = 8 * 60 * 60
+local MAX_QUEST_STAGE = 100
+local dataStore = DataStoreService:GetDataStore("HouseClicker_PlayerData_v1")
 
 local plotsFolder = workspace:FindFirstChild("HousePlots")
 if not plotsFolder then
@@ -513,7 +583,127 @@ local function getHouse(st)
 	return house, plotBase(idx)
 end
 
-local function sendState(player)
+local function defaultQuests()
+	local quests = {}
+	for _, def in ipairs(Config.QUESTS) do
+		quests[def.id] = { stage = 1, progress = 0 }
+	end
+	return quests
+end
+
+local function safeNumber(value, fallback)
+	local number = tonumber(value)
+	if not number or number ~= number or number == math.huge or number == -math.huge then
+		return fallback
+	end
+	return number
+end
+
+local function normalizeData(raw)
+	if type(raw) ~= "table" then
+		raw = {}
+	end
+
+	local up = {}
+	local savedUp = type(raw.up) == "table" and raw.up or {}
+	for _, def in ipairs(Config.UPGRADES) do
+		up[def.id] = math.clamp(math.floor(safeNumber(savedUp[def.id], 0)), 0, def.maxLevel)
+	end
+
+	local quests = defaultQuests()
+	local savedQuests = type(raw.quests) == "table" and raw.quests or {}
+	for _, def in ipairs(Config.QUESTS) do
+		local saved = savedQuests[def.id]
+		if type(saved) == "table" then
+			local stage = math.clamp(math.floor(safeNumber(saved.stage, 1)), 1, MAX_QUEST_STAGE)
+			local target = Config.questTarget(def, stage)
+			quests[def.id] = {
+				stage = stage,
+				progress = math.clamp(safeNumber(saved.progress, 0), 0, target),
+			}
+		end
+	end
+
+	local level = math.clamp(math.floor(safeNumber(raw.level, 1)), 1, Config.MAX_LEVEL)
+	return {
+		coins = math.clamp(safeNumber(raw.coins, 0), 0, 1e15),
+		level = level,
+		up = up,
+		quests = quests,
+		savedAt = math.max(0, math.floor(safeNumber(raw.savedAt, 0))),
+	}
+end
+
+local function loadPlayerData(player)
+	local key = "Player_" .. player.UserId
+	for attempt = 1, 3 do
+		local ok, result = pcall(function()
+			return dataStore:GetAsync(key)
+		end)
+		if ok then
+			return normalizeData(result), true
+		end
+		warn("House Clicker: не удалось загрузить данные для " .. player.UserId .. ": " .. tostring(result))
+		if attempt < 3 then
+			task.wait(attempt)
+		end
+	end
+	return normalizeData(nil), false
+end
+
+local function advanceQuest(st, id, amount)
+	if amount <= 0 then
+		return
+	end
+	local quest = st.quests[id]
+	if not quest then
+		return
+	end
+	local def
+	for _, candidate in ipairs(Config.QUESTS) do
+		if candidate.id == id then
+			def = candidate
+			break
+		end
+	end
+	if not def then
+		return
+	end
+	local target = Config.questTarget(def, quest.stage)
+	quest.progress = math.min(target, quest.progress + amount)
+end
+
+local function awardCoins(st, amount, isClick)
+	if amount <= 0 then
+		return
+	end
+	st.coins = math.min(st.coins + amount, 1e15)
+	advanceQuest(st, "earn", amount)
+	if isClick then
+		advanceQuest(st, "clicks", 1)
+	end
+end
+
+local function getQuestSnapshot(st)
+	local result = {}
+	for _, def in ipairs(Config.QUESTS) do
+		local quest = st.quests[def.id]
+		local target = Config.questTarget(def, quest.stage)
+		result[#result + 1] = {
+			id = def.id,
+			name = def.name,
+			hint = def.hint,
+			stage = quest.stage,
+			target = target,
+			progress = math.min(quest.progress, target),
+			reward = Config.questReward(def, quest.stage),
+			complete = quest.progress >= target,
+		}
+	end
+	return result
+end
+
+sendState = function(player)
 	local st = states[player]
 	if not st then
 		return
@@ -529,46 +719,11 @@ local function sendState(player)
 		clickPower = cp,
 		income = idle,
 		up = up,
+		quests = getQuestSnapshot(st),
 	})
 end
 
-local function placeCharacter(st, character)
-	local hrp = character:FindFirstChild("HumanoidRootPart")
-	if hrp then
-		hrp.CFrame = plotBase(st.index) * CFrame.new(0, 6, 42)
-	end
-end
-
-local function setupPlayer(player)
-	plotIndex[player] = nextIndex
-	nextIndex += 1
-
-	local st = { coins = 0, level = 1, index = plotIndex[player], up = {}, player = player }
-	states[player] = st
-
-	local house, base = getHouse(st)
-	buildHouse(house, st, base)
-
-	if player.Character then
-		placeCharacter(st, player.Character)
-	end
-	player.CharacterAdded:Connect(function(char)
-		task.wait(0.4)
-		placeCharacter(st, char)
-	end)
-
-	task.wait(0.5)
-	sendState(player)
-end
-
-buildVillage()
-
-Players.PlayerAdded:Connect(setupPlayer)
-for _, p in ipairs(Players:GetPlayers()) do
-	task.spawn(setupPlayer, p)
-end
-
-clickRemote.OnServerEvent:Connect(function(player)
+handleClick = function(player)
 	local st = states[player]
 	if not st then
 		return
@@ -578,9 +733,123 @@ clickRemote.OnServerEvent:Connect(function(player)
 		return
 	end
 	clickTimes[player] = now
-	st.coins += Config.clickPower(st.level, (st.up or {}).butler or 0)
+	awardCoins(st, Config.clickPower(st.level, (st.up or {}).butler or 0), true)
 	sendState(player)
+end
+
+local function savePlayer(player)
+	local st = states[player]
+	if not st or not st.canSave or st.saving then
+		return false
+	end
+	st.saving = true
+
+	local up = {}
+	for id, level in pairs(st.up) do
+		up[id] = level
+	end
+	local quests = {}
+	for id, quest in pairs(st.quests) do
+		quests[id] = { stage = quest.stage, progress = quest.progress }
+	end
+	local snapshot = {
+		version = 1,
+		coins = st.coins,
+		level = st.level,
+		up = up,
+		quests = quests,
+		savedAt = os.time(),
+	}
+
+	local ok, err = false, nil
+	for attempt = 1, 3 do
+		ok, err = pcall(function()
+			dataStore:UpdateAsync("Player_" .. player.UserId, function()
+				return snapshot
+			end)
+		end)
+		if ok then
+			break
+		end
+		if attempt < 3 then
+			task.wait(attempt)
+		end
+	end
+	st.saving = false
+	if not ok then
+		warn("House Clicker: не удалось сохранить данные для " .. player.UserId .. ": " .. tostring(err))
+	end
+	return ok
+end
+
+local function placeCharacter(st, character)
+	local hrp = character:FindFirstChild("HumanoidRootPart")
+	if hrp then
+		hrp.CFrame = plotBase(st.index) * CFrame.new(0, 6, 28)
+	end
+end
+
+local function setupPlayer(player)
+	if states[player] then
+		return
+	end
+	local saved, canSave = loadPlayerData(player)
+	if not player.Parent then
+		return
+	end
+
+	plotIndex[player] = nextIndex
+	nextIndex += 1
+	local st = {
+		coins = saved.coins,
+		level = saved.level,
+		index = plotIndex[player],
+		up = saved.up,
+		quests = saved.quests,
+		player = player,
+		canSave = canSave,
+	}
+	states[player] = st
+
+	local house, base = getHouse(st)
+	buildHouse(house, st, base)
+
+	local offlineSeconds = math.clamp(os.time() - saved.savedAt, 0, MAX_OFFLINE_SECONDS)
+	local clickPower = Config.clickPower(st.level, st.up.butler or 0)
+	local offlineCoins = math.floor(Config.idleIncome(st.level, st.up.drone or 0, st.up.autoclick or 0, clickPower) * offlineSeconds)
+	if offlineCoins > 0 then
+		awardCoins(st, offlineCoins, false)
+	end
+
+	if player.Character then
+		placeCharacter(st, player.Character)
+	end
+	player.CharacterAdded:Connect(function(char)
+		task.wait(0.4)
+		if states[player] == st then
+			placeCharacter(st, char)
+		end
+	end)
+
+	task.wait(0.5)
+	sendState(player)
+	if not canSave then
+		popupRemote:FireClient(player, "Сохранение недоступно: проверь DataStore API Services")
+	elseif offlineCoins > 0 then
+		popupRemote:FireClient(player, "Пока тебя не было: +" .. tostring(offlineCoins) .. " монет")
+	end
+end
+
+buildVillage()
+
+Players.PlayerAdded:Connect(function(player)
+	task.spawn(setupPlayer, player)
 end)
+for _, p in ipairs(Players:GetPlayers()) do
+	task.spawn(setupPlayer, p)
+end
+
+clickRemote.OnServerEvent:Connect(handleClick)
 
 upgradeRemote.OnServerEvent:Connect(function(player)
 	local st = states[player]
@@ -600,6 +869,7 @@ upgradeRemote.OnServerEvent:Connect(function(player)
 
 	st.coins -= cost
 	st.level += 1
+	advanceQuest(st, "upgrade", 1)
 
 	local house, base = getHouse(st)
 	buildHouse(house, st, base)
@@ -639,12 +909,45 @@ buyRemote.OnServerEvent:Connect(function(player, id)
 
 	st.coins -= cost
 	st.up[id] = level + 1
+	advanceQuest(st, "buy", 1)
 
 	local house, base = getHouse(st)
 	buildHouse(house, st, base)
 
 	sendState(player)
 	popupRemote:FireClient(player, def.name .. ": " .. (level + 1))
+end)
+
+questClaimRemote.OnServerEvent:Connect(function(player, id)
+	local st = states[player]
+	if not st or type(id) ~= "string" then
+		return
+	end
+
+	local def
+	for _, candidate in ipairs(Config.QUESTS) do
+		if candidate.id == id then
+			def = candidate
+			break
+		end
+	end
+	local quest = def and st.quests[def.id]
+	if not quest then
+		return
+	end
+
+	local target = Config.questTarget(def, quest.stage)
+	if quest.progress < target then
+		return
+	end
+
+	local reward = Config.questReward(def, quest.stage)
+	st.coins = math.min(st.coins + reward, 1e15)
+	advanceQuest(st, "earn", reward)
+	quest.stage = math.min(quest.stage + 1, MAX_QUEST_STAGE)
+	quest.progress = 0
+	sendState(player)
+	popupRemote:FireClient(player, "Задание выполнено: +" .. tostring(reward) .. " монет")
 end)
 
 task.spawn(function()
@@ -655,14 +958,51 @@ task.spawn(function()
 			local cp = Config.clickPower(st.level, up.butler or 0)
 			local inc = Config.idleIncome(st.level, up.drone or 0, up.autoclick or 0, cp)
 			if inc > 0 then
-				st.coins += inc
+				awardCoins(st, inc, false)
 				sendState(player)
 			end
 		end
 	end
 end)
 
+task.spawn(function()
+	while true do
+		task.wait(SAVE_INTERVAL)
+		for player in pairs(states) do
+			task.spawn(savePlayer, player)
+		end
+	end
+end)
+
 Players.PlayerRemoving:Connect(function(player)
+	local st = states[player]
+	if st then
+		while st.saving do
+			task.wait(0.1)
+		end
+		savePlayer(player)
+	end
 	states[player] = nil
 	clickTimes[player] = nil
+	plotIndex[player] = nil
+end)
+
+game:BindToClose(function()
+	local pending = 0
+	for player in pairs(states) do
+		pending += 1
+		task.spawn(function()
+			local st = states[player]
+			while st and st.saving do
+				task.wait(0.1)
+			end
+			savePlayer(player)
+			pending -= 1
+		end)
+	end
+
+	local deadline = os.clock() + 25
+	while pending > 0 and os.clock() < deadline do
+		task.wait(0.1)
+	end
 end)
