@@ -1,21 +1,33 @@
 --!nocheck
--- Общие настройки игры. Rojo кладёт файл в ReplicatedStorage/Shared.
+-- Общие настройки игры: используются сервером и интерфейсом.
 
-local Shared = {}
+local Config = {}
 
-Shared.MAX_LEVEL = 12
-Shared.START_COINS = 0
-Shared.UPGRADE_COSTS = {
-	[1] = 50, [2] = 150, [3] = 400, [4] = 1000, [5] = 2500, [6] = 6000,
-	[7] = 15000, [8] = 35000, [9] = 80000, [10] = 200000, [11] = 500000,
+Config.MAX_LEVEL = 12
+Config.HOUSE_COSTS = { 50, 150, 400, 1000, 2500, 6000, 15000, 35000, 80000, 200000, 500000 }
+
+-- Ветка улучшений (дерево прокачки)
+Config.UPGRADES = {
+	{ id = "autoclick", name = "Автокликер", hint = "+1 автоклик в секунду", cost = 120, growth = 1.55, maxLevel = 10 },
+	{ id = "drone", name = "Дрон-сборщик", hint = "+20% к доходу", cost = 300, growth = 1.6, maxLevel = 10 },
+	{ id = "butler", name = "Дворецкий", hint = "+10% к силе клика", cost = 800, growth = 1.65, maxLevel = 10 },
+	{ id = "gardener", name = "Садовник", hint = "высаживает дерево", cost = 1500, growth = 1.75, maxLevel = 6 },
+	{ id = "lanterns", name = "Фонарщик", hint = "фонарь у дорожки", cost = 3000, growth = 1.85, maxLevel = 4 },
+	{ id = "fountain", name = "Фонтан во дворе", hint = "украшение двора", cost = 8000, growth = 2, maxLevel = 1 },
 }
 
-function Shared.clickPower(level)
-	return 1 + (level - 1) * 2
+function Config.upgradeCost(def, level)
+	return math.floor(def.cost * def.growth ^ level)
 end
 
-function Shared.incomePerSecond(level)
-	return (level - 1) * 2
+function Config.clickPower(houseLevel, butlerLevel)
+	local base = 1 + (houseLevel - 1) * 2
+	return base * (1 + butlerLevel * 0.1)
 end
 
-return Shared
+function Config.idleIncome(houseLevel, droneLevel, autoclickLevel, clickPowerValue)
+	local droneMult = 1 + droneLevel * 0.2
+	return (houseLevel - 1) * 2 * droneMult + autoclickLevel * clickPowerValue * droneMult
+end
+
+return Config

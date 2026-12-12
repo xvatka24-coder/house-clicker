@@ -1,5 +1,5 @@
 --!nocheck
--- Клиент «Дом-Кликер»: аккуратный интерфейс.
+-- Клиент «Дом-Кликер»: панель монет, кнопки и дерево улучшений.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -8,10 +8,14 @@ local TweenService = game:GetService("TweenService")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+
 local remotes = ReplicatedStorage:WaitForChild("HouseRemotes")
 local stateRemote = remotes:WaitForChild("State")
 local clickRemote = remotes:WaitForChild("Click")
 local upgradeRemote = remotes:WaitForChild("Upgrade")
+local buyRemote = remotes:WaitForChild("Buy")
 local popupRemote = remotes:WaitForChild("Popup")
 
 local oldGui = playerGui:FindFirstChild("HouseGui")
@@ -69,67 +73,43 @@ local card = Instance.new("Frame")
 card.Name = "Card"
 card.AnchorPoint = Vector2.new(0.5, 0)
 card.Position = UDim2.new(0.5, 0, 0, 18)
-card.Size = UDim2.new(0, 420, 0, 150)
+card.Size = UDim2.new(0, 400, 0, 146)
 card.BackgroundColor3 = DARK
 card.BackgroundTransparency = 0.08
 card.Parent = gui
 corner(card, 22)
-stroke(card, Color3.fromRGB(255, 214, 120), 2, 0.55)
+stroke(card, GOLD, 2, 0.55)
 gradient(card, Color3.fromRGB(44, 50, 72), Color3.fromRGB(16, 18, 26), 90)
-
-local title = Instance.new("TextLabel")
-title.Name = "Title"
-title.BackgroundTransparency = 1
-title.Position = UDim2.new(0, 0, 0, 10)
-title.Size = UDim2.new(1, 0, 0, 18)
-title.Font = Enum.Font.GothamBold
-title.Text = "ДОМ · КЛИКЕР"
-title.TextSize = 13
-title.TextColor3 = Color3.fromRGB(150, 190, 230)
-title.TextXAlignment = Enum.TextXAlignment.Center
-title.Parent = card
 
 local coinsLabel = Instance.new("TextLabel")
 coinsLabel.Name = "Coins"
 coinsLabel.BackgroundTransparency = 1
-coinsLabel.Position = UDim2.new(0, 0, 0, 28)
-coinsLabel.Size = UDim2.new(1, 0, 0, 52)
+coinsLabel.Position = UDim2.new(0, 0, 0, 26)
+coinsLabel.Size = UDim2.new(1, 0, 0, 50)
 coinsLabel.Font = Enum.Font.GothamBlack
 coinsLabel.Text = "0"
-coinsLabel.TextSize = 46
+coinsLabel.TextSize = 44
 coinsLabel.TextColor3 = GOLD
 coinsLabel.TextXAlignment = Enum.TextXAlignment.Center
 coinsLabel.Parent = card
 
-local coinsCaption = Instance.new("TextLabel")
-coinsCaption.Name = "Caption"
-coinsCaption.BackgroundTransparency = 1
-coinsCaption.Position = UDim2.new(0, 0, 0, 78)
-coinsCaption.Size = UDim2.new(1, 0, 0, 16)
-coinsCaption.Font = Enum.Font.GothamMedium
-coinsCaption.Text = "МОНЕТЫ"
-coinsCaption.TextSize = 12
-coinsCaption.TextColor3 = Color3.fromRGB(190, 190, 205)
-coinsCaption.TextXAlignment = Enum.TextXAlignment.Center
-coinsCaption.Parent = card
-
-local levelLabel = Instance.new("TextLabel")
-levelLabel.Name = "Level"
-levelLabel.BackgroundTransparency = 1
-levelLabel.Position = UDim2.new(0.5, 0, 0, 98)
-levelLabel.Size = UDim2.new(1, -40, 0, 16)
-levelLabel.Font = Enum.Font.GothamBold
-levelLabel.Text = "Уровень 1 · доход 0/сек"
-levelLabel.TextSize = 14
-levelLabel.TextColor3 = Color3.fromRGB(210, 220, 235)
-levelLabel.TextXAlignment = Enum.TextXAlignment.Center
-levelLabel.Parent = card
+local infoLabel = Instance.new("TextLabel")
+infoLabel.Name = "Info"
+infoLabel.BackgroundTransparency = 1
+infoLabel.Position = UDim2.new(0, 0, 0, 76)
+infoLabel.Size = UDim2.new(1, 0, 0, 18)
+infoLabel.Font = Enum.Font.GothamBold
+infoLabel.Text = "Уровень 1 · доход 0/сек"
+infoLabel.TextSize = 14
+infoLabel.TextColor3 = Color3.fromRGB(210, 220, 235)
+infoLabel.TextXAlignment = Enum.TextXAlignment.Center
+infoLabel.Parent = card
 
 local barBg = Instance.new("Frame")
 barBg.Name = "BarBg"
 barBg.AnchorPoint = Vector2.new(0.5, 0)
-barBg.Position = UDim2.new(0.5, 0, 0, 120)
-barBg.Size = UDim2.new(0, 340, 0, 12)
+barBg.Position = UDim2.new(0.5, 0, 0, 104)
+barBg.Size = UDim2.new(0, 320, 0, 12)
 barBg.BackgroundColor3 = Color3.fromRGB(46, 50, 62)
 barBg.BorderSizePixel = 0
 barBg.Parent = card
@@ -147,34 +127,22 @@ gradient(barFill, Color3.fromRGB(120, 240, 170), Color3.fromRGB(48, 168, 108), 0
 ---------------------------------------------------------------------
 -- Кнопки снизу
 ---------------------------------------------------------------------
-local function makeButton(name, offsetX, colorTop, colorBottom, textColor, strokeColor)
-	local btn = Instance.new("TextButton")
-	btn.Name = name
-	btn.AnchorPoint = Vector2.new(0.5, 1)
-	btn.Position = UDim2.new(0.5, offsetX, 1, -30)
-	btn.Size = UDim2.new(0, 210, 0, 96)
-	btn.BackgroundColor3 = colorTop
-	btn.AutoButtonColor = false
-	btn.Font = Enum.Font.GothamBlack
-	btn.TextSize = 30
-	btn.TextColor3 = textColor
-	btn.Parent = gui
-	corner(btn, 24)
-	stroke(btn, strokeColor, 2, 0.2)
-	gradient(btn, colorTop, colorBottom, 90)
-	local scale = Instance.new("UIScale")
-	scale.Scale = 1
-	scale.Parent = btn
-	return btn, scale
-end
-
-local clickBtn, clickScale = makeButton("ClickButton", -112,
-	Color3.fromRGB(96, 232, 158), Color3.fromRGB(36, 152, 96), Color3.new(1, 1, 1),
-	Color3.fromRGB(200, 255, 225))
+local clickBtn = Instance.new("TextButton")
+clickBtn.Name = "ClickButton"
+clickBtn.AnchorPoint = Vector2.new(0.5, 1)
+clickBtn.Position = UDim2.new(0.5, -108, 1, -26)
+clickBtn.Size = UDim2.new(0, 200, 0, 92)
+clickBtn.BackgroundColor3 = Color3.fromRGB(96, 232, 158)
+clickBtn.AutoButtonColor = false
+clickBtn.Text = ""
+clickBtn.Parent = gui
+corner(clickBtn, 24)
+stroke(clickBtn, Color3.fromRGB(200, 255, 225), 2, 0.18)
+gradient(clickBtn, Color3.fromRGB(96, 232, 158), Color3.fromRGB(36, 152, 96), 90)
 
 local clickTitle = Instance.new("TextLabel")
 clickTitle.BackgroundTransparency = 1
-clickTitle.Position = UDim2.new(0, 0, 0, 26)
+clickTitle.Position = UDim2.new(0, 0, 0, 24)
 clickTitle.Size = UDim2.new(1, 0, 0, 34)
 clickTitle.Font = Enum.Font.GothamBlack
 clickTitle.Text = "КЛИК"
@@ -184,7 +152,7 @@ clickTitle.Parent = clickBtn
 
 local clickHint = Instance.new("TextLabel")
 clickHint.BackgroundTransparency = 1
-clickHint.Position = UDim2.new(0, 0, 0, 60)
+clickHint.Position = UDim2.new(0, 0, 0, 58)
 clickHint.Size = UDim2.new(1, 0, 0, 18)
 clickHint.Font = Enum.Font.GothamBold
 clickHint.Text = "+1"
@@ -192,45 +160,152 @@ clickHint.TextSize = 14
 clickHint.TextColor3 = Color3.fromRGB(220, 255, 235)
 clickHint.Parent = clickBtn
 
+local clickScale = Instance.new("UIScale")
+clickScale.Parent = clickBtn
+
 local clickSound = Instance.new("Sound")
 clickSound.SoundId = "rbxasset://sounds/electronicpingshort.wav"
-clickSound.Volume = 0.35
-clickSound.PlaybackSpeed = 1.15
+clickSound.Volume = 0.3
 clickSound.Parent = clickBtn
 
-local upgradeBtn, upgradeScale = makeButton("UpgradeButton", 112,
-	Color3.fromRGB(252, 216, 120), Color3.fromRGB(196, 144, 40), Color3.fromRGB(42, 32, 12),
-	Color3.fromRGB(255, 240, 190))
+local upgradeBtn = Instance.new("TextButton")
+upgradeBtn.Name = "UpgradeButton"
+upgradeBtn.AnchorPoint = Vector2.new(0.5, 1)
+upgradeBtn.Position = UDim2.new(0.5, 108, 1, -26)
+upgradeBtn.Size = UDim2.new(0, 200, 0, 92)
+upgradeBtn.BackgroundColor3 = Color3.fromRGB(252, 216, 120)
+upgradeBtn.AutoButtonColor = false
+upgradeBtn.Font = Enum.Font.GothamBlack
+upgradeBtn.TextSize = 21
+upgradeBtn.TextColor3 = Color3.fromRGB(42, 32, 12)
+upgradeBtn.Text = "УЛУЧШИТЬ"
+upgradeBtn.Parent = gui
+corner(upgradeBtn, 24)
+stroke(upgradeBtn, Color3.fromRGB(255, 240, 190), 2, 0.2)
+gradient(upgradeBtn, Color3.fromRGB(252, 216, 120), Color3.fromRGB(196, 144, 40), 90)
+
+local upgradeScale = Instance.new("UIScale")
+upgradeScale.Parent = upgradeBtn
 
 ---------------------------------------------------------------------
--- Всплывающие сообщения
+-- Панель улучшений (дерево прокачки)
+---------------------------------------------------------------------
+local panel = Instance.new("Frame")
+panel.Name = "Upgrades"
+panel.AnchorPoint = Vector2.new(1, 0.5)
+panel.Position = UDim2.new(1, -18, 0.5, 0)
+panel.Size = UDim2.new(0, 300, 0, 460)
+panel.BackgroundColor3 = Color3.fromRGB(20, 24, 34)
+panel.BackgroundTransparency = 0.06
+panel.Parent = gui
+corner(panel, 18)
+stroke(panel, Color3.fromRGB(120, 190, 255), 2, 0.4)
+
+local panelTitle = Instance.new("TextLabel")
+panelTitle.BackgroundTransparency = 1
+panelTitle.Position = UDim2.new(0, 0, 0, 10)
+panelTitle.Size = UDim2.new(1, 0, 0, 22)
+panelTitle.Font = Enum.Font.GothamBlack
+panelTitle.Text = "УЛУЧШЕНИЯ"
+panelTitle.TextSize = 15
+panelTitle.TextColor3 = Color3.fromRGB(170, 220, 255)
+panelTitle.TextXAlignment = Enum.TextXAlignment.Center
+panelTitle.Parent = panel
+
+local rows = {}
+for i, def in ipairs(Config.UPGRADES) do
+	local row = Instance.new("Frame")
+	row.Name = def.id
+	row.Position = UDim2.new(0, 12, 0, 34 + (i - 1) * 66)
+	row.Size = UDim2.new(1, -24, 0, 60)
+	row.BackgroundColor3 = Color3.fromRGB(32, 38, 52)
+	row.BackgroundTransparency = 0.15
+	row.Parent = panel
+	corner(row, 12)
+
+	local nameLabel = Instance.new("TextLabel")
+	nameLabel.BackgroundTransparency = 1
+	nameLabel.Position = UDim2.new(0, 10, 0, 6)
+	nameLabel.Size = UDim2.new(1, -90, 0, 18)
+	nameLabel.Font = Enum.Font.GothamBold
+	nameLabel.Text = def.name
+	nameLabel.TextSize = 14
+	nameLabel.TextColor3 = Color3.fromRGB(235, 240, 250)
+	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+	nameLabel.Parent = row
+
+	local hintLabel = Instance.new("TextLabel")
+	hintLabel.Name = "Hint"
+	hintLabel.BackgroundTransparency = 1
+	hintLabel.Position = UDim2.new(0, 10, 0, 24)
+	hintLabel.Size = UDim2.new(1, -90, 0, 16)
+	hintLabel.Font = Enum.Font.GothamMedium
+	hintLabel.Text = def.hint
+	hintLabel.TextSize = 12
+	hintLabel.TextColor3 = Color3.fromRGB(160, 180, 205)
+	hintLabel.TextXAlignment = Enum.TextXAlignment.Left
+	hintLabel.Parent = row
+
+	local levelLabel = Instance.new("TextLabel")
+	levelLabel.Name = "Level"
+	levelLabel.BackgroundTransparency = 1
+	levelLabel.Position = UDim2.new(0, 10, 0, 42)
+	levelLabel.Size = UDim2.new(1, -90, 0, 14)
+	levelLabel.Font = Enum.Font.GothamBold
+	levelLabel.Text = "ур. 0"
+	levelLabel.TextSize = 12
+	levelLabel.TextColor3 = Color3.fromRGB(140, 200, 255)
+	levelLabel.TextXAlignment = Enum.TextXAlignment.Left
+	levelLabel.Parent = row
+
+	local buyBtn = Instance.new("TextButton")
+	buyBtn.Name = "Buy"
+	buyBtn.AnchorPoint = Vector2.new(1, 0.5)
+	buyBtn.Position = UDim2.new(1, -8, 0.5, 0)
+	buyBtn.Size = UDim2.new(0, 78, 0, 40)
+	buyBtn.BackgroundColor3 = Color3.fromRGB(96, 200, 150)
+	buyBtn.Font = Enum.Font.GothamBold
+	buyBtn.TextSize = 13
+	buyBtn.TextColor3 = Color3.fromRGB(16, 32, 24)
+	buyBtn.Text = "Купить"
+	buyBtn.AutoButtonColor = false
+	buyBtn.Parent = row
+	corner(buyBtn, 10)
+
+	buyBtn.MouseButton1Click:Connect(function()
+		buyRemote:FireServer(def.id)
+	end)
+
+	rows[def.id] = {
+		def = def, row = row, buyBtn = buyBtn, levelLabel = levelLabel,
+	}
+end
+
+---------------------------------------------------------------------
+-- Всплывающие сообщения и «+N»
 ---------------------------------------------------------------------
 local popup = Instance.new("TextLabel")
 popup.Name = "Popup"
 popup.AnchorPoint = Vector2.new(0.5, 0.5)
-popup.Position = UDim2.new(0.5, 0, 0.62, 0)
-popup.Size = UDim2.new(0, 480, 0, 40)
+popup.Position = UDim2.new(0.5, 0, 0.6, 0)
+popup.Size = UDim2.new(0, 520, 0, 40)
 popup.BackgroundTransparency = 1
 popup.Font = Enum.Font.GothamBlack
 popup.Text = ""
-popup.TextSize = 26
+popup.TextSize = 24
 popup.TextColor3 = GOLD
 popup.TextStrokeTransparency = 0.4
 popup.TextTransparency = 1
 popup.Parent = gui
 
-local popupTween = nil
+local popupTween
 local function showPopup(text)
 	popup.Text = text
 	if popupTween then
 		popupTween:Cancel()
 	end
-	popup.Position = UDim2.new(0.5, 0, 0.62, 12)
 	popup.TextTransparency = 0
-	TweenService:Create(popup, TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Position = UDim2.new(0.5, 0, 0.62, 0),
-	}):Play()
-	popupTween = TweenService:Create(popup, TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+	popupTween = TweenService:Create(popup, TweenInfo.new(1.1, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
 		TextTransparency = 1,
 	})
 	popupTween:Play()
@@ -239,7 +314,7 @@ end
 local function floatPlus(amount)
 	local lbl = Instance.new("TextLabel")
 	lbl.AnchorPoint = Vector2.new(0.5, 0.5)
-	lbl.Position = UDim2.new(0.5, -112 + math.random(-30, 30), 1, -140)
+	lbl.Position = UDim2.new(0.5, -108 + math.random(-26, 26), 1, -130)
 	lbl.Size = UDim2.new(0, 120, 0, 40)
 	lbl.BackgroundTransparency = 1
 	lbl.Font = Enum.Font.GothamBlack
@@ -249,7 +324,7 @@ local function floatPlus(amount)
 	lbl.TextStrokeTransparency = 0.3
 	lbl.Parent = gui
 	TweenService:Create(lbl, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Position = UDim2.new(0.5, lbl.Position.X.Offset, 1, -260),
+		Position = UDim2.new(0.5, lbl.Position.X.Offset, 1, -250),
 		TextTransparency = 1,
 	}):Play()
 	task.delay(0.85, function()
@@ -257,48 +332,44 @@ local function floatPlus(amount)
 	end)
 end
 
----------------------------------------------------------------------
--- Анимация нажатия
----------------------------------------------------------------------
-local function pressAnim(scaleObj, btn, restoreColor)
+local function pressAnim(scaleObj, btn)
 	scaleObj.Scale = 0.92
 	TweenService:Create(scaleObj, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
 		Scale = 1,
 	}):Play()
-	local tween = TweenService:Create(btn, TweenInfo.new(0.1), {
+	local original = btn.BackgroundColor3
+	TweenService:Create(btn, TweenInfo.new(0.1), {
 		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-	})
-	tween:Play()
-	tween.Completed:Connect(function()
-		btn.BackgroundColor3 = restoreColor()
+	}):Play()
+	task.delay(0.12, function()
+		btn.BackgroundColor3 = original
 	end)
 end
 
 ---------------------------------------------------------------------
--- Состояние
+-- Обновление интерфейса
 ---------------------------------------------------------------------
 local current = {
-	coins = 0, level = 1, nextCost = 50, maxLevel = 12, clickPower = 1, income = 0,
+	coins = 0, level = 1, nextCost = 50, maxLevel = 12, clickPower = 1, income = 0, up = {},
 }
 
-local fillTween = nil
+local fillTween
 
 local function refresh(state)
 	current = state or current
+	local up = current.up or {}
 
 	coinsLabel.Text = formatNumber(current.coins)
-	levelLabel.Text = "Уровень " .. tostring(current.level) .. " / " .. tostring(current.maxLevel)
-		.. "   ·   доход " .. formatNumber(current.income) .. "/сек"
+	infoLabel.Text = "Уровень " .. tostring(current.level) .. " · доход "
+		.. formatNumber(current.income) .. "/сек"
 	clickHint.Text = "+" .. formatNumber(current.clickPower)
 
 	local can = current.nextCost ~= nil and current.coins >= current.nextCost
 	upgradeBtn:SetAttribute("CanUpgrade", can)
-
 	if current.nextCost then
 		upgradeBtn.Text = "УЛУЧШИТЬ\n" .. formatNumber(current.nextCost)
-		upgradeBtn.TextSize = 22
-		upgradeBtn.TextColor3 = can and Color3.fromRGB(42, 32, 12) or Color3.fromRGB(190, 182, 160)
-		upgradeBtn.BackgroundColor3 = can and Color3.fromRGB(252, 216, 120) or Color3.fromRGB(72, 70, 62)
+		upgradeBtn.BackgroundColor3 = can and Color3.fromRGB(252, 216, 120) or Color3.fromRGB(84, 80, 70)
+		upgradeBtn.TextColor3 = can and Color3.fromRGB(42, 32, 12) or Color3.fromRGB(180, 176, 165)
 		local progress = math.clamp(current.coins / current.nextCost, 0, 1)
 		if fillTween then
 			fillTween:Cancel()
@@ -307,48 +378,49 @@ local function refresh(state)
 			Size = UDim2.new(progress, 0, 1, 0),
 		})
 		fillTween:Play()
-		barFill.BackgroundColor3 = can and GREEN or Color3.fromRGB(120, 150, 190)
 	else
 		upgradeBtn.Text = "МАКСИМУМ"
-		upgradeBtn.TextSize = 24
-		upgradeBtn.TextColor3 = Color3.fromRGB(210, 205, 195)
-		upgradeBtn.BackgroundColor3 = Color3.fromRGB(70, 74, 84)
 		barFill.Size = UDim2.new(1, 0, 1, 0)
+	end
+
+	for id, info in pairs(rows) do
+		local lv = up[id] or 0
+		info.levelLabel.Text = "ур. " .. tostring(lv) .. " / " .. tostring(info.def.maxLevel)
+		if lv >= info.def.maxLevel then
+			info.buyBtn.Text = "Макс"
+			info.buyBtn.BackgroundColor3 = Color3.fromRGB(70, 78, 92)
+			info.buyBtn.TextColor3 = Color3.fromRGB(170, 178, 190)
+		else
+			local cost = Config.upgradeCost(info.def, lv)
+			info.buyBtn.Text = formatNumber(cost)
+			local affordable = current.coins >= cost
+			info.buyBtn.BackgroundColor3 = affordable and Color3.fromRGB(96, 200, 150)
+				or Color3.fromRGB(74, 82, 96)
+			info.buyBtn.TextColor3 = affordable and Color3.fromRGB(16, 32, 24)
+				or Color3.fromRGB(165, 172, 186)
+		end
 	end
 end
 
--- Сначала отправляем клик на сервер, и только потом анимации:
--- если анимация сломается, монеты всё равно начислятся.
+---------------------------------------------------------------------
+-- Обработчики
+---------------------------------------------------------------------
 clickBtn.MouseButton1Click:Connect(function()
 	clickRemote:FireServer()
-
-	local ok = pcall(function()
-		pressAnim(clickScale, clickBtn, function()
-			return Color3.fromRGB(96, 232, 158)
-		end)
+	pcall(pressAnim, clickScale, clickBtn)
+	pcall(function()
+		clickSound.Play()
 	end)
-	if ok then
-		pcall(function()
-			clickSound.Play()
-		end)
-		pcall(floatPlus, current.clickPower)
-	end
+	pcall(floatPlus, current.clickPower)
 end)
 
 upgradeBtn.MouseButton1Click:Connect(function()
 	upgradeRemote:FireServer()
-
 	if not upgradeBtn:GetAttribute("CanUpgrade") then
 		pcall(showPopup, "Нужно " .. formatNumber(math.max((current.nextCost or 0) - current.coins, 0)))
 		return
 	end
-
-	pcall(function()
-		pressAnim(upgradeScale, upgradeBtn, function()
-			return upgradeBtn:GetAttribute("CanUpgrade") and Color3.fromRGB(252, 216, 120)
-				or Color3.fromRGB(72, 70, 62)
-		end)
-	end)
+	pcall(pressAnim, upgradeScale, upgradeBtn)
 end)
 
 stateRemote.OnClientEvent:Connect(refresh)

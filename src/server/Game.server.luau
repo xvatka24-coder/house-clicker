@@ -1,24 +1,17 @@
 --!nocheck
 -- Сервер «Дом-Кликер».
--- Дом начинается крошечным и растёт с каждым улучшением.
--- Все детали примыкают друг к другу — ничего не висит в воздухе.
+-- Деревня + дом игрока, который начинается крошечным и растёт.
+-- Ветка улучшений: автокликер, дрон, дворецкий, садовник, фонарщик, фонтан.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local DataStoreService = game:GetService("DataStoreService")
 
-local MAX_LEVEL = 12
-local COSTS = { 50, 150, 400, 1000, 2500, 6000, 15000, 35000, 80000, 200000, 500000 }
-
-local function clickPower(level)
-	return 1 + (level - 1) * 2
-end
-
-local function incomePerSecond(level)
-	return (level - 1) * 2
-end
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
 
 ---------------------------------------------------------------------
--- Remote-события
+-- Remotes
 ---------------------------------------------------------------------
 local remotes = ReplicatedStorage:FindFirstChild("HouseRemotes")
 if not remotes then
@@ -39,6 +32,7 @@ end
 
 local clickRemote = ensureRemote("Click")
 local upgradeRemote = ensureRemote("Upgrade")
+local buyRemote = ensureRemote("Buy")
 local stateRemote = ensureRemote("State")
 local popupRemote = ensureRemote("Popup")
 
@@ -61,7 +55,11 @@ local WATER = Color3.fromRGB(74, 160, 212)
 local GOLD = Color3.fromRGB(238, 196, 84)
 local BRICK = Color3.fromRGB(110, 62, 52)
 local GRASS = Color3.fromRGB(98, 148, 86)
+local AWAY = Color3.fromRGB(206, 96, 82)
 
+---------------------------------------------------------------------
+-- Строительные примитивы
+---------------------------------------------------------------------
 local function part(parent, size, cf, color, material, transparency)
 	local p = Instance.new("Part")
 	p.Anchored = true
@@ -89,81 +87,258 @@ local function ball(parent, size, cf, color, material)
 	return p
 end
 
+local function lamp(parent, cf)
+	local glow = ball(parent, Vector3.new(1.1, 1.1, 1.1), cf, WARM, Enum.Material.Neon)
+	local light = Instance.new("PointLight")
+	light.Brightness = 3
+	light.Range = 28
+	light.Color = WARM
+	light.Parent = glow
+	return glow
+end
+
 ---------------------------------------------------------------------
--- Одна постройка: дом, растущий по уровню
+-- Деревня
 ---------------------------------------------------------------------
-local function buildHouse(model, level, base, player)
+local function villageHouse(parent, base, w, h, d, wallColor, roofColor, winColor)
+	part(parent, Vector3.new(w + 1.2, 1, d + 1.2), base * CFrame.new(0, 0.5, 0), STONE, Enum.Material.Concrete)
+	part(parent, Vector3.new(w, h, d), base * CFrame.new(0, 1 + h / 2, 0), wallColor, Enum.Material.Plaster)
+	part(parent, Vector3.new(w + 1.6, 0.5, d + 1.6), base * CFrame.new(0, 1 + h + 0.25, 0), roofColor, Enum.Material.Slate)
+	part(parent, Vector3.new(2.6, 3.8, 0.3), base * CFrame.new(0, 1 + 1.9, d / 2 + 0.15), WOOD_DARK, Enum.Material.Wood)
+	for _, x in ipairs({ -w * 0.3, w * 0.3 }) do
+		part(parent, Vector3.new(2.2, 2.4, 0.3), base * CFrame.new(x, 1 + h * 0.62, d / 2 + 0.15), winColor, Enum.Material.Neon, 0.35)
+	end
+	part(parent, Vector3.new(0.3, 3, d * 0.6), base * CFrame.new(w / 2 + 0.15, 1 + h * 0.5, 0), winColor, Enum.Material.Neon, 0.45)
+end
+
+local function tree(parent, base, scale)
+	cyl(parent, Vector3.new(0.7 * scale, 5 * scale, 0.7 * scale),
+		base * CFrame.new(0, 2.5 * scale, 0) * CFrame.Angles(0, 0, math.rad(90)), WOOD, Enum.Material.Wood)
+	ball(parent, Vector3.new(5 * scale, 5 * scale, 5 * scale), base * CFrame.new(0, 5.6 * scale, 0), LEAF, Enum.Material.Grass)
+	ball(parent, Vector3.new(3.4 * scale, 3.4 * scale, 3.4 * scale),
+		base * CFrame.new(1.3 * scale, 4.4 * scale, 0.8 * scale), LEAF2, Enum.Material.Grass)
+end
+
+local function bench(parent, base)
+	part(parent, Vector3.new(4, 0.3, 1.5), base * CFrame.new(0, 1.55, 0), WOOD, Enum.Material.Wood)
+	part(parent, Vector3.new(4, 1.1, 0.25), base * CFrame.new(0, 2.25, -0.62), WOOD, Enum.Material.Wood)
+	for _, x in ipairs({ -1.6, 1.6 }) do
+		part(parent, Vector3.new(0.3, 1.4, 1.3), base * CFrame.new(x, 0.7, 0), WOOD_DARK, Enum.Material.Wood)
+	end
+end
+
+local function lampPost(parent, base)
+	part(parent, Vector3.new(0.3, 8, 0.3), base * CFrame.new(0, 4, 0), STONE2, Enum.Material.Metal)
+	lamp(parent, base * CFrame.new(0, 8.7, 0))
+end
+
+local function person(parent, base, shirt, pants, skin)
+	part(parent, Vector3.new(1.4, 2, 0.9), base * CFrame.new(0, 3, 0), shirt, Enum.Material.Fabric)
+	part(parent, Vector3.new(0.6, 1.8, 0.6), base * CFrame.new(-0.4, 0.9, 0), pants, Enum.Material.Fabric)
+	part(parent, Vector3.new(0.6, 1.8, 0.6), base * CFrame.new(0.4, 0.9, 0), pants, Enum.Material.Fabric)
+	part(parent, Vector3.new(0.5, 1.6, 0.5), base * CFrame.new(-0.95, 3.1, 0), shirt, Enum.Material.Fabric)
+	part(parent, Vector3.new(0.5, 1.6, 0.5), base * CFrame.new(0.95, 3.1, 0), shirt, Enum.Material.Fabric)
+	ball(parent, Vector3.new(1.1, 1.1, 1.1), base * CFrame.new(0, 4.55, 0), skin, Enum.Material.SmoothPlastic)
+end
+
+local function stall(parent, base)
+	part(parent, Vector3.new(6, 0.4, 3.4), base * CFrame.new(0, 1.6, 0), WOOD, Enum.Material.Wood)
+	for _, sx in ipairs({ -2.7, 2.7 }) do
+		for _, sz in ipairs({ -1.5, 1.5 }) do
+			part(parent, Vector3.new(0.3, 3.6, 0.3), base * CFrame.new(sx, 1.8, sz), WOOD_DARK, Enum.Material.Wood)
+		end
+	end
+	part(parent, Vector3.new(7, 0.3, 4.4), base * CFrame.new(0, 3.7, 0), AWAY, Enum.Material.Fabric)
+	part(parent, Vector3.new(6.6, 0.2, 4), base * CFrame.new(0, 3.5, 0), WALL2, Enum.Material.SmoothPlastic)
+end
+
+local function well(parent, base)
+	cyl(parent, Vector3.new(4.4, 3, 4.4), base * CFrame.new(0, 1.5, 0) * CFrame.Angles(0, 0, math.rad(90)), STONE, Enum.Material.Concrete)
+	cyl(parent, Vector3.new(3.4, 0.4, 3.4), base * CFrame.new(0, 3.0, 0) * CFrame.Angles(0, 0, math.rad(90)), WATER, Enum.Material.Glass)
+	part(parent, Vector3.new(0.35, 5, 0.35), base * CFrame.new(-1.6, 5.5, 0), WOOD, Enum.Material.Wood)
+	part(parent, Vector3.new(0.35, 5, 0.35), base * CFrame.new(1.6, 5.5, 0), WOOD, Enum.Material.Wood)
+	part(parent, Vector3.new(5, 0.5, 5), base * CFrame.new(0, 8.2, 0), ROOF, Enum.Material.Slate)
+end
+
+local village
+local function buildVillage()
+	if village then
+		village:Destroy()
+	end
+	village = Instance.new("Folder")
+	village.Name = "Village"
+	village.Parent = workspace
+
+	local center = CFrame.new(-280, 0, 0)
+	part(village, Vector3.new(260, 0.2, 260), center * CFrame.new(0, 0.1, 0), GRASS, Enum.Material.Grass)
+
+	-- площадь: каменные плиты
+	for x = -3, 3 do
+		for z = -3, 3 do
+			part(village, Vector3.new(7.8, 0.16, 7.8),
+				center * CFrame.new(x * 8, 0.2, z * 8), STONE2, Enum.Material.Concrete)
+		end
+	end
+
+	well(village, center)
+
+	local houses = {
+		{ CFrame.new(-70, 0, -16), 22, 10, 16, WALL, ROOF },
+		{ CFrame.new(70, 0, -16), 18, 9, 14, WALL2, ROOF_GOLD },
+		{ CFrame.new(-70, 0, 60), 26, 11, 16, WALL, ROOF },
+		{ CFrame.new(70, 0, 60), 20, 10, 15, WALL2, ROOF },
+	}
+	for _, h in ipairs(houses) do
+		villageHouse(village, center * h[1], h[2], h[3], h[4], h[5], h[6], WARM)
+	end
+
+	stall(village, center * CFrame.new(30, 0, 30))
+
+	for _, b in ipairs({
+		CFrame.new(-16, 0, -30), CFrame.new(16, 0, -30), CFrame.new(-16, 0, 30), CFrame.new(16, 0, 30),
+	}) do
+		bench(village, center * b)
+	end
+
+	for _, c in ipairs({
+		CFrame.new(-46, 0, -40), CFrame.new(46, 0, -40),
+		CFrame.new(-46, 0, 44), CFrame.new(46, 0, 44),
+		CFrame.new(-20, 0, 12), CFrame.new(20, 0, -12),
+		CFrame.new(-10, 0, -46), CFrame.new(12, 0, 46),
+	}) do
+		lampPost(village, center * c)
+	end
+
+	for _, c in ipairs({
+		{ CFrame.new(-100, 0, 30), 1.2 }, { CFrame.new(100, 0, 20), 1.1 },
+		{ CFrame.new(-90, 0, -50), 1.0 }, { CFrame.new(96, 0, -46), 1.3 },
+		{ CFrame.new(-30, 0, 86), 0.9 }, { CFrame.new(34, 0, 84), 1.15 },
+		{ CFrame.new(-116, 0, 6), 0.95 }, { CFrame.new(114, 0, 4), 1.05 },
+	}) do
+		tree(village, center * c[1], c[2])
+	end
+
+	local skins = {
+		Color3.fromRGB(236, 190, 156), Color3.fromRGB(214, 164, 124),
+		Color3.fromRGB(198, 148, 112), Color3.fromRGB(244, 206, 172),
+	}
+	local shirts = {
+		Color3.fromRGB(64, 112, 190), Color3.fromRGB(190, 72, 74),
+		Color3.fromRGB(88, 152, 96), Color3.fromRGB(220, 186, 96),
+		Color3.fromRGB(120, 82, 158), Color3.fromRGB(64, 156, 168),
+	}
+	local spots = {
+		CFrame.new(-17.5, 0, -29), CFrame.new(17.6, 0, -29),
+		CFrame.new(-16.2, 0, 31.2), CFrame.new(16.4, 0, 31),
+		CFrame.new(29, 0, 28), CFrame.new(34, 0, 30.6),
+		CFrame.new(-8, 0, 8), CFrame.new(10, 0, -6),
+	}
+	for i, c in ipairs(spots) do
+		local shirt = shirts[(i - 1) % #shirts + 1]
+		local pants = Color3.fromRGB(52, 58, 74)
+		person(village, center * c * CFrame.Angles(0, math.rad(i * 37), 0),
+			shirt, pants, skins[(i - 1) % #skins + 1])
+	end
+end
+
+---------------------------------------------------------------------
+-- Дом игрока
+---------------------------------------------------------------------
+local function buildHouse(model, st, base)
 	model:ClearAllChildren()
 
-	-- масштаб дома: 0.35 на 1 уровне → 1.0 на 12
-	local mag = 0.35 + (level - 1) * (0.65 / (MAX_LEVEL - 1))
-	local w, d, h = 22 * mag, 18 * mag, 11 * mag
-	local t = 0.8 * mag
+	local level = st.level
+	local up = st.up or {}
+	local mag = 0.4 + (level - 1) * (0.6 / (Config.MAX_LEVEL - 1))
+
+	local w, d, h = 24 * mag, 18 * mag, 10 * mag
+	local t = 0.7 * mag
 	local frontZ = d / 2
 	local floorY = 0.9 * mag
 	local roofColor = (level >= 10) and ROOF_GOLD or ROOF
+	local winT = 0.28 * mag
+	local glowT = 0.1 * mag
 
-	-- газон и дорожка
-	part(model, Vector3.new(48, 0.15, 42), base * CFrame.new(0, 0.07, 0), GRASS, Enum.Material.Grass)
-	part(model, Vector3.new(3.6 * mag, 0.22, 13), base * CFrame.new(0, 0.16, frontZ + 7), STONE2, Enum.Material.Concrete)
+	-- газон, дорожка
+	part(model, Vector3.new(54, 0.12, 48), base * CFrame.new(0, 0.06, 0), GRASS, Enum.Material.Grass)
+	for i = 1, 5 do
+		part(model, Vector3.new(3.4 * mag, 0.1, 2.8), base * CFrame.new(0, 0.13, frontZ + 9 - i * 3.2), STONE2, Enum.Material.Concrete)
+	end
 
-	-- фундамент и ступень
-	part(model, Vector3.new(w + 2 * mag, floorY * 2, d + 2 * mag), base * CFrame.new(0, floorY, 0), STONE, Enum.Material.Concrete)
-	part(model, Vector3.new(5.4 * mag, 0.32 * mag, 1.8 * mag), base * CFrame.new(0, floorY * 0.6, frontZ + 1.4 * mag), STONE2, Enum.Material.Concrete)
+	-- фундамент и ступени (вровень с дорожкой, без пересечений)
+	part(model, Vector3.new(w + 1.6 * mag, floorY * 2, d + 1.6 * mag), base * CFrame.new(0, floorY, 0), STONE, Enum.Material.Concrete)
+	local stepH = floorY
+	part(model, Vector3.new(5 * mag, stepH, 1.4 * mag), base * CFrame.new(0, stepH / 2, frontZ + 2.2 * mag), STONE2, Enum.Material.Concrete)
 
-	-- корпус — один сплошной блок, детали примыкают к нему
+	-- корпус: один сплошной объём
 	local bodyY = floorY + h / 2
 	local body = part(model, Vector3.new(w, h, d), base * CFrame.new(0, bodyY, 0), WALL, Enum.Material.Plaster)
+	local bodyTop = floorY + h
 
-	-- деревянные углы
+	-- угловые балки, цоколь и карниз (вровень с гранями)
 	for sx = -1, 1, 2 do
 		for sz = -1, 1, 2 do
 			part(model, Vector3.new(t, h, t),
 				base * CFrame.new(sx * (w / 2 - t / 2), bodyY, sz * (d / 2 - t / 2)), WOOD_DARK, Enum.Material.Wood)
 		end
 	end
-	-- цоколь (поясок) и карниз
-	part(model, Vector3.new(w + 0.5, 0.5 * mag, d + 0.5), base * CFrame.new(0, floorY + 0.25 * mag, 0), WOOD_DARK, Enum.Material.Wood)
-	part(model, Vector3.new(w + 0.5, 0.4 * mag, d + 0.5), base * CFrame.new(0, floorY + h - 0.2 * mag, 0), WOOD, Enum.Material.Wood)
+	part(model, Vector3.new(w + 0.4 * mag, 0.5 * mag, d + 0.4 * mag),
+		base * CFrame.new(0, floorY + 0.25 * mag, 0), WOOD_DARK, Enum.Material.Wood)
+	part(model, Vector3.new(w + 0.4 * mag, 0.4 * mag, d + 0.4 * mag),
+		base * CFrame.new(0, bodyTop - 0.2 * mag, 0), WOOD_DARK, Enum.Material.Wood)
 
-	-- дверь и ручка (на поверхности стены)
-	part(model, Vector3.new(3.4 * mag, 4.6 * mag, 0.32), base * CFrame.new(0, floorY + 2.3 * mag, frontZ + 0.16), WOOD_DARK, Enum.Material.Wood)
-	ball(model, Vector3.new(0.3 * mag, 0.3 * mag, 0.3 * mag), base * CFrame.new(1.1 * mag, floorY + 2.3 * mag, frontZ + 0.34), GOLD, Enum.Material.Metal)
-
-	-- крыльцо: пол, две стойки, козырёк — всё касается тела дома
-	local porchD = 3.2 * mag
-	part(model, Vector3.new(4.4 * mag, 0.35 * mag, porchD), base * CFrame.new(0, floorY * 1.4, frontZ + porchD / 2), WOOD, Enum.Material.Wood)
-	for sx = -1, 1, 2 do
-		cyl(model, Vector3.new(0.5 * mag, 4.4 * mag, 0.5 * mag),
-			base * CFrame.new(sx * 1.8 * mag, floorY * 1.4 + 2.2 * mag, frontZ + porchD)
-			* CFrame.Angles(0, 0, math.rad(90)), WOOD, Enum.Material.Wood)
+	-- окна: рама примыкает к стене, стекло примыкает к раме
+	local winY = floorY + h * 0.58
+	for _, x in ipairs({ -w * 0.3, 0, w * 0.3 }) do
+		part(model, Vector3.new(2.8 * mag, 3 * mag, winT),
+			base * CFrame.new(x, winY, frontZ + winT / 2), WOOD_DARK, Enum.Material.Wood)
+		part(model, Vector3.new(2.1 * mag, 2.3 * mag, glowT),
+			base * CFrame.new(x, winY, frontZ + winT + glowT / 2), GLASS, Enum.Material.Neon, 0.4)
 	end
-	part(model, Vector3.new(5 * mag, 0.35 * mag, porchD + 0.6 * mag),
-		base * CFrame.new(0, floorY * 1.4 + 4.4 * mag, frontZ + porchD / 2), roofColor, Enum.Material.Slate)
-
-	-- окна на передней стене (примыкают к поверхности)
-	local winY = floorY + h * 0.62
-	for i = -1, 1 do
-		local x = i * w * 0.3
-		part(model, Vector3.new(2.6 * mag, 3 * mag, 0.3), base * CFrame.new(x, winY, frontZ + 0.1), WOOD_DARK, Enum.Material.Wood)
-		part(model, Vector3.new(2 * mag, 2.4 * mag, 0.2), base * CFrame.new(x, winY, frontZ + 0.24), GLASS, Enum.Material.Glass)
-		part(model, Vector3.new(1.6 * mag, 2 * mag, 0.12), base * CFrame.new(x, winY, frontZ + 0.33), WARM, Enum.Material.Neon, 0.6)
-	end
-	-- окна на боках
 	for sx = -1, 1, 2 do
 		for i = -1, 1, 2 do
-			local z = i * d * 0.22
-			part(model, Vector3.new(0.3, 2.8 * mag, 2.4 * mag),
-				base * CFrame.new(sx * (w / 2 + 0.1), winY, z), WOOD_DARK, Enum.Material.Wood)
-			part(model, Vector3.new(0.2, 2.2 * mag, 1.8 * mag),
-				base * CFrame.new(sx * (w / 2 + 0.24), winY, z), GLASS, Enum.Material.Glass)
+			local z = i * d * 0.24
+			part(model, Vector3.new(winT, 2.8 * mag, 2.4 * mag),
+				base * CFrame.new(sx * (w / 2 + winT / 2), winY, z), WOOD_DARK, Enum.Material.Wood)
+			part(model, Vector3.new(glowT, 2.1 * mag, 1.8 * mag),
+				base * CFrame.new(sx * (w / 2 + winT + glowT / 2), winY, z), GLASS, Enum.Material.Neon, 0.4)
 		end
 	end
 
-	-- второй ярус со 3 уровня (стоит на крыше первого)
+	-- дверь: на поверхности стены, ручка — на двери
+	part(model, Vector3.new(3.4 * mag, 4.6 * mag, winT),
+		base * CFrame.new(0, floorY + 2.3 * mag, frontZ + winT / 2), WOOD_DARK, Enum.Material.Wood)
+	ball(model, Vector3.new(0.32 * mag, 0.32 * mag, 0.32 * mag),
+		base * CFrame.new(1.1 * mag, floorY + 2.3 * mag, frontZ + winT + 0.16 * mag), GOLD, Enum.Material.Metal)
+
+	-- крыльцо: пол примыкает к фундаменту, стойки — к полу и козырьку
+	local porchD = 3.4 * mag
+	local porchY = floorY
+	part(model, Vector3.new(4.6 * mag, 0.3 * mag, porchD),
+		base * CFrame.new(0, porchY, frontZ + porchD / 2), WOOD, Enum.Material.Wood)
+	for sx = -1, 1, 2 do
+		part(model, Vector3.new(0.4 * mag, 4 * mag, 0.4 * mag),
+			base * CFrame.new(sx * 1.9 * mag, porchY + 2 * mag, frontZ + porchD), WOOD, Enum.Material.Wood)
+	end
+	part(model, Vector3.new(5.2 * mag, 0.3 * mag, porchD + 0.6 * mag),
+		base * CFrame.new(0, porchY + 4 * mag, frontZ + porchD / 2), roofColor, Enum.Material.Slate)
+
+	-- плоская крыша с парапетом (лежит на корпусе)
+	local slabH = 0.5 * mag
+	part(model, Vector3.new(w + 1.4 * mag, slabH, d + 1.4 * mag),
+		base * CFrame.new(0, bodyTop + slabH / 2, 0), roofColor, Enum.Material.Slate)
+	local roofTop = bodyTop + slabH
+	local parH = 1.2 * mag
+	local parT = 0.25 * mag
+	part(model, Vector3.new(w + 1.4 * mag, parH, parT), base * CFrame.new(0, roofTop + parH / 2, (d + 1.4 * mag) / 2 - parT / 2), WALL2, Enum.Material.Concrete)
+	part(model, Vector3.new(w + 1.4 * mag, parH, parT), base * CFrame.new(0, roofTop + parH / 2, -((d + 1.4 * mag) / 2 - parT / 2)), WALL2, Enum.Material.Concrete)
+	part(model, Vector3.new(parT, parH, d + 1.4 * mag), base * CFrame.new((w + 1.4 * mag) / 2 - parT / 2, roofTop + parH / 2, 0), WALL2, Enum.Material.Concrete)
+	part(model, Vector3.new(parT, parH, d + 1.4 * mag), base * CFrame.new(-((w + 1.4 * mag) / 2 - parT / 2), roofTop + parH / 2, 0), WALL2, Enum.Material.Concrete)
+
+	-- второй ярус со 3 уровня
+	local uw, ud, uh = w * 0.6, d * 0.6, h * 0.55
 	if level >= 3 then
-		local uw, ud, uh = w * 0.66, d * 0.66, h * 0.5
-		local uY = floorY + h + uh / 2
+		local uY = roofTop + uh / 2
 		part(model, Vector3.new(uw, uh, ud), base * CFrame.new(0, uY, 0), WALL2, Enum.Material.Plaster)
 		for sx = -1, 1, 2 do
 			for sz = -1, 1, 2 do
@@ -171,30 +346,41 @@ local function buildHouse(model, level, base, player)
 					base * CFrame.new(sx * (uw / 2 - t / 2), uY, sz * (ud / 2 - t / 2)), WOOD_DARK, Enum.Material.Wood)
 			end
 		end
+		local uTop = roofTop + uh
+		part(model, Vector3.new(uw + 1.2 * mag, slabH, ud + 1.2 * mag),
+			base * CFrame.new(0, uTop + slabH / 2, 0), roofColor, Enum.Material.Slate)
 		-- окна второго яруса
 		for i = -1, 1, 2 do
-			part(model, Vector3.new(2.2 * mag, 2.4 * mag, 0.28),
-				base * CFrame.new(i * uw * 0.28, uY, ud / 2 + 0.1), WOOD_DARK, Enum.Material.Wood)
-			part(model, Vector3.new(1.7 * mag, 1.9 * mag, 0.18),
-				base * CFrame.new(i * uw * 0.28, uY, ud / 2 + 0.22), GLASS, Enum.Material.Glass)
-		end
-		-- плоская крыша второго яруса, с нависанием
-		part(model, Vector3.new(uw + 1.6 * mag, 0.5 * mag, ud + 1.6 * mag),
-			base * CFrame.new(0, floorY + h + uh + 0.25 * mag, 0), roofColor, Enum.Material.Slate)
-		-- конёк-флюгер на 10 уровне
-		if level >= 10 then
-			part(model, Vector3.new(0.18, 3 * mag, 0.18),
-				base * CFrame.new(0, floorY + h + uh + 2 * mag, 0), GOLD, Enum.Material.Metal)
+			part(model, Vector3.new(2.2 * mag, 2.2 * mag, winT),
+				base * CFrame.new(i * uw * 0.26, roofTop + uh * 0.55, ud / 2 + winT / 2), WOOD_DARK, Enum.Material.Wood)
+			part(model, Vector3.new(1.6 * mag, 1.7 * mag, glowT),
+				base * CFrame.new(i * uw * 0.26, roofTop + uh * 0.55, ud / 2 + winT + glowT / 2), GLASS, Enum.Material.Neon, 0.4)
 		end
 	end
 
-	-- труба на крыше (стоит на верхнем ярусе или на корпусе)
+	-- балкон на втором ярусе
+	if level >= 6 then
+		local bY = roofTop + uh * 0.35
+		local bw = uw * 0.9
+		part(model, Vector3.new(bw, 0.3 * mag, 2.6 * mag),
+			base * CFrame.new(0, bY, ud / 2 + 1.3 * mag), WOOD, Enum.Material.Wood)
+		part(model, Vector3.new(bw, 1 * mag, 0.2 * mag),
+			base * CFrame.new(0, bY + 0.65 * mag, ud / 2 + 2.5 * mag), WOOD_DARK, Enum.Material.Wood)
+		for i = -1, 1, 2 do
+			part(model, Vector3.new(0.2 * mag, 1 * mag, 0.2 * mag),
+				base * CFrame.new(i * bw / 2, bY + 0.65 * mag, ud / 2 + 1.2 * mag), WOOD_DARK, Enum.Material.Wood)
+		end
+	end
+
+	-- труба на крыше (стоит на плите, не врезаясь)
 	if level >= 4 then
-		local cY = (level >= 3) and (floorY + h + h * 0.5) or (floorY + h)
-		local chimney = part(model, Vector3.new(1.8 * mag, 4 * mag, 1.8 * mag),
-			base * CFrame.new(w / 3, cY + 2 * mag, -d / 4), BRICK, Enum.Material.Brick)
+		local cx = w * 0.28
+		local cz = -d * 0.3
+		local chH = 4 * mag
+		local chimney = part(model, Vector3.new(1.8 * mag, chH, 1.8 * mag),
+			base * CFrame.new(cx, roofTop + chH / 2, cz), BRICK, Enum.Material.Brick)
 		part(model, Vector3.new(2.4 * mag, 0.4 * mag, 2.4 * mag),
-			base * CFrame.new(w / 3, cY + 4 * mag, -d / 4), STONE, Enum.Material.Concrete)
+			base * CFrame.new(cx, roofTop + chH + 0.2 * mag, cz), STONE, Enum.Material.Concrete)
 		local smoke = Instance.new("Smoke")
 		smoke.Color = Color3.fromRGB(198, 198, 198)
 		smoke.Opacity = 0.2
@@ -203,123 +389,98 @@ local function buildHouse(model, level, base, player)
 		smoke.Parent = chimney
 	end
 
-	-- балкон на втором ярусе
-	if level >= 6 then
-		local uY = floorY + h + h * 0.3
-		local bw = w * 0.5
-		part(model, Vector3.new(bw, 0.3 * mag, 2.6 * mag),
-			base * CFrame.new(0, uY, frontZ * 0.66 + 1.3 * mag), WOOD, Enum.Material.Wood)
-		part(model, Vector3.new(bw, 1 * mag, 0.25),
-			base * CFrame.new(0, uY + 0.6 * mag, frontZ * 0.66 + 2.5 * mag), WOOD_DARK, Enum.Material.Wood)
-		for i = -1, 1, 2 do
-			part(model, Vector3.new(0.25, 1 * mag, 0.25),
-				base * CFrame.new(i * bw / 2, uY + 0.6 * mag, frontZ * 0.66 + 1.2 * mag), WOOD_DARK, Enum.Material.Wood)
-		end
-	end
-
-	-- гараж: стоит вплотную к стене дома
+	-- гараж: примыкает к стене дома
 	if level >= 8 then
 		local gw, gd, gh = 9 * mag, 10 * mag, 5 * mag
 		local gx = w / 2 + gw / 2
-		local gBase = base * CFrame.new(gx, 0, -1)
+		local gBase = base * CFrame.new(gx, 0, -d * 0.1)
 		part(model, Vector3.new(gw + 1 * mag, floorY * 2, gd + 1 * mag),
 			gBase * CFrame.new(0, floorY, 0), STONE, Enum.Material.Concrete)
 		part(model, Vector3.new(gw, gh, gd), gBase * CFrame.new(0, floorY + gh / 2, 0), WALL2, Enum.Material.Plaster)
-		part(model, Vector3.new(gw + 1.4 * mag, 0.45 * mag, gd + 1.4 * mag),
+		part(model, Vector3.new(gw + 1.2 * mag, 0.4 * mag, gd + 1.2 * mag),
 			gBase * CFrame.new(0, floorY + gh + 0.2 * mag, 0), roofColor, Enum.Material.Slate)
-		part(model, Vector3.new(gw * 0.62, gh * 0.75, 0.3),
-			gBase * CFrame.new(0, floorY + gh * 0.4, gd / 2 + 0.12), WOOD_DARK, Enum.Material.Wood)
+		part(model, Vector3.new(gw * 0.62, gh * 0.7, winT),
+			gBase * CFrame.new(0, floorY + gh * 0.38, gd / 2 + winT / 2), WOOD_DARK, Enum.Material.Wood)
 	end
 
-	-- сад: деревья и кусты на газоне
+	-- сад: базовые деревья с 9 уровня + садовник
 	if level >= 9 then
-		local spots = { { -1, 1 }, { 1, -1 }, { -1.4, -0.6 } }
+		local spots = { { -1, 1 }, { 1, -1 }, { -1.3, -0.7 } }
 		for _, s in ipairs(spots) do
-			local x = s[1] * (w / 2 + 6 * mag)
-			local z = s[2] * (d / 2 + 5 * mag)
-			cyl(model, Vector3.new(0.55 * mag, 3.4 * mag, 0.55 * mag),
-				base * CFrame.new(x, 1.7 * mag, z) * CFrame.Angles(0, 0, math.rad(90)), WOOD, Enum.Material.Wood)
-			ball(model, Vector3.new(3.6 * mag, 3.6 * mag, 3.6 * mag), base * CFrame.new(x, 4.4 * mag, z), LEAF, Enum.Material.Grass)
-			ball(model, Vector3.new(2.4 * mag, 2.4 * mag, 2.4 * mag), base * CFrame.new(x + 1.1 * mag, 3.2 * mag, z + 0.8 * mag), LEAF2, Enum.Material.Grass)
-		end
-		for i = 1, 4 do
-			ball(model, Vector3.new(1.6 * mag, 1.3 * mag, 1.6 * mag),
-				base * CFrame.new(w / 2 + 2 * mag + i * 1.4 * mag, 0.75 * mag, -d / 2 + 2 * mag), LEAF2, Enum.Material.Grass)
+			tree(model, base * CFrame.new(s[1] * (w / 2 + 6 * mag), 0, s[2] * (d / 2 + 5 * mag)), 0.9 * mag)
 		end
 	end
+	for i = 1, (up.gardener or 0) do
+		local angle = (i / 6) * math.pi * 2
+		tree(model, base * CFrame.new(math.cos(angle) * (w / 2 + 9 * mag), 0, math.sin(angle) * (d / 2 + 8 * mag)), 0.75 * mag)
+	end
 
-	-- забор
+	-- забор с 10 уровня
 	if level >= 10 then
-		local halfW = w / 2 + 12 * mag
-		local halfD = d / 2 + 10 * mag
+		local halfW = w / 2 + 13 * mag
+		local halfD = d / 2 + 11 * mag
 		for _, x in ipairs({ -halfW, halfW }) do
 			for i = 0, 8 do
 				local z = -halfD + i * (halfD * 2) / 8
-				part(model, Vector3.new(0.25, 1.8 * mag, 0.25), base * CFrame.new(x, 0.9 * mag, z), WOOD, Enum.Material.Wood)
+				part(model, Vector3.new(0.22, 1.7 * mag, 0.22), base * CFrame.new(x, 0.85 * mag, z), WOOD, Enum.Material.Wood)
 			end
-			part(model, Vector3.new(0.2, 0.2, halfD * 2), base * CFrame.new(x, 1.5 * mag, 0), WOOD, Enum.Material.Wood)
+			part(model, Vector3.new(0.2, 0.2, halfD * 2), base * CFrame.new(x, 1.35 * mag, 0), WOOD, Enum.Material.Wood)
 		end
 		for _, z in ipairs({ -halfD, halfD }) do
 			for i = 0, 8 do
 				local x = -halfW + i * (halfW * 2) / 8
-				part(model, Vector3.new(0.25, 1.8 * mag, 0.25), base * CFrame.new(x, 0.9 * mag, z), WOOD, Enum.Material.Wood)
+				part(model, Vector3.new(0.22, 1.7 * mag, 0.22), base * CFrame.new(x, 0.85 * mag, z), WOOD, Enum.Material.Wood)
 			end
-			part(model, Vector3.new(halfW * 2, 0.2, 0.2), base * CFrame.new(0, 1.5 * mag, z), WOOD, Enum.Material.Wood)
+			part(model, Vector3.new(halfW * 2, 0.2, 0.2), base * CFrame.new(0, 1.35 * mag, z), WOOD, Enum.Material.Wood)
 		end
 	end
 
-	-- бассейн
+	-- бассейн с 11 уровня
 	if level >= 11 then
-		local pb = base * CFrame.new(-(w / 2 + 9 * mag), 0, 0)
+		local pb = base * CFrame.new(-(w / 2 + 8 * mag), 0, 0)
 		part(model, Vector3.new(9 * mag, 1 * mag, 7 * mag), pb * CFrame.new(0, 0.5 * mag, 0), STONE, Enum.Material.Concrete)
-		part(model, Vector3.new(7.6 * mag, 0.5 * mag, 5.8 * mag), pb * CFrame.new(0, 1.05 * mag, 0), WATER, Enum.Material.Glass)
+		part(model, Vector3.new(7.6 * mag, 0.4 * mag, 5.8 * mag), pb * CFrame.new(0, 1.1 * mag, 0), WATER, Enum.Material.Glass)
 	end
 
-	-- фонтан
-	if level >= 12 then
-		local fb = base * CFrame.new(0, 0, frontZ + 12 * mag)
+	-- фонарщик: фонари вдоль дорожки
+	for i = 1, (up.lanterns or 0) do
+		for sx = -1, 1, 2 do
+			local base2 = base * CFrame.new(sx * 3.6 * mag, 0, frontZ + (4 + (i - 1) * 4) * mag)
+			part(model, Vector3.new(0.22, 3.4 * mag, 0.22), base2 * CFrame.new(0, 1.7 * mag, 0), WOOD_DARK, Enum.Material.Wood)
+			lamp(model, base2 * CFrame.new(0, 3.8 * mag, 0))
+		end
+	end
+
+	-- фонтан во дворе
+	if (up.fountain or 0) > 0 then
+		local fb = base * CFrame.new(0, 0, frontZ + 13 * mag)
 		cyl(model, Vector3.new(5 * mag, 0.8 * mag, 5 * mag),
 			fb * CFrame.new(0, 0.4 * mag, 0) * CFrame.Angles(0, 0, math.rad(90)), STONE, Enum.Material.Concrete)
 		cyl(model, Vector3.new(4.2 * mag, 0.4 * mag, 4.2 * mag),
 			fb * CFrame.new(0, 0.85 * mag, 0) * CFrame.Angles(0, 0, math.rad(90)), WATER, Enum.Material.Glass)
 		cyl(model, Vector3.new(0.8 * mag, 2.4 * mag, 0.8 * mag), fb * CFrame.new(0, 1.4 * mag, 0), STONE, Enum.Material.Concrete)
 		ball(model, Vector3.new(0.7 * mag, 0.7 * mag, 0.7 * mag), fb * CFrame.new(0, 2.9 * mag, 0), WATER, Enum.Material.Glass)
-		-- фонари у дорожки
-		for sx = -1, 1, 2 do
-			part(model, Vector3.new(0.25, 3.4 * mag, 0.25),
-				base * CFrame.new(sx * 3.6 * mag, 1.7 * mag, frontZ + 5 * mag), WOOD_DARK, Enum.Material.Wood)
-			local lamp = ball(model, Vector3.new(0.8 * mag, 0.8 * mag, 0.8 * mag),
-				base * CFrame.new(sx * 3.6 * mag, 3.7 * mag, frontZ + 5 * mag), WARM, Enum.Material.Neon)
-			local light = Instance.new("PointLight")
-			light.Brightness = 2
-			light.Range = 18
-			light.Color = WARM
-			light.Parent = lamp
-		end
 	end
 
-	-- клик по самому дому тоже даёт монеты
-	if player then
+	-- клик по дому тоже даёт монеты
+	if st.player then
 		local cd = Instance.new("ClickDetector")
 		cd.MaxActivationDistance = 60
 		cd.Parent = body
 		cd.MouseClick:Connect(function(who)
-			if who == player then
-				local st = states[player]
-				if st then
-					st.coins += clickPower(st.level)
-					sendState(player)
-				end
+			if who == st.player then
+				local cp = Config.clickPower(st.level, (st.up or {}).butler or 0)
+				st.coins += cp
+				sendState(st.player)
 			end
 		end)
 	end
 end
 
 ---------------------------------------------------------------------
--- Участки
+-- Участки и состояние
 ---------------------------------------------------------------------
 local states = {}
-local plots = {}
 local plotIndex = {}
 local nextIndex = 0
 local clickTimes = {}
@@ -332,11 +493,11 @@ if not plotsFolder then
 end
 
 local function plotBase(index)
-	return CFrame.new(index * 80, 0, -50)
+	return CFrame.new(index * 90, 0, -50)
 end
 
-local function getHouse(player)
-	local idx = plotIndex[player] or 0
+local function getHouse(st)
+	local idx = st.index or 0
 	local plot = plotsFolder:FindFirstChild("Plot_" .. idx)
 	if not plot then
 		plot = Instance.new("Model")
@@ -352,48 +513,55 @@ local function getHouse(player)
 	return house, plotBase(idx)
 end
 
-local function placeCharacter(player, character)
-	local idx = plotIndex[player] or 0
-	local hrp = character:FindFirstChild("HumanoidRootPart")
-	if hrp then
-		hrp.CFrame = plotBase(idx) * CFrame.new(0, 6, 40)
-	end
-end
-
 local function sendState(player)
 	local st = states[player]
 	if not st then
 		return
 	end
+	local up = st.up or {}
+	local cp = Config.clickPower(st.level, up.butler or 0)
+	local idle = Config.idleIncome(st.level, up.drone or 0, up.autoclick or 0, cp)
 	stateRemote:FireClient(player, {
 		coins = st.coins,
 		level = st.level,
-		nextCost = COSTS[st.level],
-		maxLevel = MAX_LEVEL,
-		clickPower = clickPower(st.level),
-		income = incomePerSecond(st.level),
+		nextCost = Config.HOUSE_COSTS[st.level],
+		maxLevel = Config.MAX_LEVEL,
+		clickPower = cp,
+		income = idle,
+		up = up,
 	})
+end
+
+local function placeCharacter(st, character)
+	local hrp = character:FindFirstChild("HumanoidRootPart")
+	if hrp then
+		hrp.CFrame = plotBase(st.index) * CFrame.new(0, 6, 42)
+	end
 end
 
 local function setupPlayer(player)
 	plotIndex[player] = nextIndex
 	nextIndex += 1
-	states[player] = { coins = 0, level = 1 }
 
-	local house, base = getHouse(player)
-	buildHouse(house, 1, base, player)
+	local st = { coins = 0, level = 1, index = plotIndex[player], up = {}, player = player }
+	states[player] = st
+
+	local house, base = getHouse(st)
+	buildHouse(house, st, base)
 
 	if player.Character then
-		placeCharacter(player, player.Character)
+		placeCharacter(st, player.Character)
 	end
 	player.CharacterAdded:Connect(function(char)
 		task.wait(0.4)
-		placeCharacter(player, char)
+		placeCharacter(st, char)
 	end)
 
 	task.wait(0.5)
 	sendState(player)
 end
+
+buildVillage()
 
 Players.PlayerAdded:Connect(setupPlayer)
 for _, p in ipairs(Players:GetPlayers()) do
@@ -403,15 +571,14 @@ end
 clickRemote.OnServerEvent:Connect(function(player)
 	local st = states[player]
 	if not st then
-		st = { coins = 0, level = 1 }
-		states[player] = st
+		return
 	end
 	local now = os.clock()
 	if now - (clickTimes[player] or 0) < 0.02 then
 		return
 	end
 	clickTimes[player] = now
-	st.coins += clickPower(st.level)
+	st.coins += Config.clickPower(st.level, (st.up or {}).butler or 0)
 	sendState(player)
 end)
 
@@ -421,7 +588,7 @@ upgradeRemote.OnServerEvent:Connect(function(player)
 		return
 	end
 
-	local cost = COSTS[st.level]
+	local cost = Config.HOUSE_COSTS[st.level]
 	if not cost then
 		popupRemote:FireClient(player, "Дом уже максимальный")
 		return
@@ -434,18 +601,59 @@ upgradeRemote.OnServerEvent:Connect(function(player)
 	st.coins -= cost
 	st.level += 1
 
-	local house, base = getHouse(player)
-	buildHouse(house, st.level, base, player)
+	local house, base = getHouse(st)
+	buildHouse(house, st, base)
 
 	sendState(player)
-	popupRemote:FireClient(player, "Дом вырос: " .. st.level)
+	popupRemote:FireClient(player, "Дом вырос: уровень " .. st.level)
+end)
+
+buyRemote.OnServerEvent:Connect(function(player, id)
+	local st = states[player]
+	if not st or type(id) ~= "string" then
+		return
+	end
+
+	local def
+	for _, d in ipairs(Config.UPGRADES) do
+		if d.id == id then
+			def = d
+			break
+		end
+	end
+	if not def then
+		return
+	end
+
+	local level = (st.up or {})[id] or 0
+	if level >= def.maxLevel then
+		popupRemote:FireClient(player, "Уже максимум")
+		return
+	end
+
+	local cost = Config.upgradeCost(def, level)
+	if st.coins < cost then
+		popupRemote:FireClient(player, "Нужно " .. cost .. " монет")
+		return
+	end
+
+	st.coins -= cost
+	st.up[id] = level + 1
+
+	local house, base = getHouse(st)
+	buildHouse(house, st, base)
+
+	sendState(player)
+	popupRemote:FireClient(player, def.name .. ": " .. (level + 1))
 end)
 
 task.spawn(function()
 	while true do
 		task.wait(1)
 		for player, st in pairs(states) do
-			local inc = incomePerSecond(st.level)
+			local up = st.up or {}
+			local cp = Config.clickPower(st.level, up.butler or 0)
+			local inc = Config.idleIncome(st.level, up.drone or 0, up.autoclick or 0, cp)
 			if inc > 0 then
 				st.coins += inc
 				sendState(player)
