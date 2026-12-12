@@ -25,6 +25,7 @@ local rebirthRemote = remotes:WaitForChild("Rebirth")
 local popupRemote = remotes:WaitForChild("Popup")
 local questClaimRemote = remotes:WaitForChild("QuestClaim")
 local readyRemote = remotes:WaitForChild("Ready")
+local talkRemote = remotes:WaitForChild("Talk")
 
 local oldGui = playerGui:FindFirstChild("HouseGui")
 if oldGui then
@@ -51,10 +52,7 @@ local PURPLE = Color3.fromRGB(168, 132, 240)
 -- Helpers
 ---------------------------------------------------------------------
 local function formatNumber(n)
-	n = math.floor((n or 0) + 0.5)
-	local s = tostring(n)
-	local out = s:reverse():gsub("(%d%d%d)", "%1 "):reverse()
-	return (out:gsub("^%s+", ""))
+	return Config.formatNumber(n)
 end
 
 local function corner(parent, radius)
@@ -157,7 +155,7 @@ local card = Instance.new("Frame")
 card.Name = "Card"
 card.AnchorPoint = Vector2.new(0.5, 0)
 card.Position = UDim2.new(0.5, 0, 0, 12)
-card.Size = UDim2.new(0, 320, 0, 136)
+card.Size = UDim2.new(0, 340, 0, 150)
 card.BackgroundColor3 = DARK
 card.BackgroundTransparency = 0.08
 card.Parent = gui
@@ -165,10 +163,20 @@ corner(card, 20)
 stroke(card, GOLD, 2, 0.55)
 gradient(card, Color3.fromRGB(44, 50, 72), Color3.fromRGB(16, 18, 26), 90)
 
+makeLabel(card, {
+	Name = "CoinCaption",
+	Position = UDim2.new(0, 0, 0, 4),
+	Size = UDim2.new(1, 0, 0, 14),
+	Text = "COINS",
+	TextSize = 10,
+	TextColor3 = Color3.fromRGB(202, 186, 146),
+	TextXAlignment = Enum.TextXAlignment.Center,
+})
+
 local coinsLabel = makeLabel(card, {
 	Name = "Coins",
-	Position = UDim2.new(0, 0, 0, 6),
-	Size = UDim2.new(1, 0, 0, 40),
+	Position = UDim2.new(0, 0, 0, 16),
+	Size = UDim2.new(1, 0, 0, 36),
 	Font = Enum.Font.GothamBlack,
 	Text = "0",
 	TextSize = 34,
@@ -178,7 +186,7 @@ local coinsLabel = makeLabel(card, {
 
 local infoLabel = makeLabel(card, {
 	Name = "Info",
-	Position = UDim2.new(0, 0, 0, 50),
+	Position = UDim2.new(0, 0, 0, 54),
 	Size = UDim2.new(1, 0, 0, 16),
 	Text = "",
 	TextSize = 12,
@@ -188,7 +196,7 @@ local infoLabel = makeLabel(card, {
 
 local studsLabel = makeLabel(card, {
 	Name = "Studs",
-	Position = UDim2.new(0, 0, 0, 66),
+	Position = UDim2.new(0, 0, 0, 72),
 	Size = UDim2.new(1, 0, 0, 14),
 	Text = "",
 	TextSize = 11,
@@ -198,7 +206,7 @@ local studsLabel = makeLabel(card, {
 
 local timeLabel = makeLabel(card, {
 	Name = "TimeOfDay",
-	Position = UDim2.new(0, 0, 0, 82),
+	Position = UDim2.new(0, 0, 0, 88),
 	Size = UDim2.new(1, 0, 0, 14),
 	Text = "",
 	TextSize = 11,
@@ -209,8 +217,8 @@ local timeLabel = makeLabel(card, {
 local barBg = Instance.new("Frame")
 barBg.Name = "BarBg"
 barBg.AnchorPoint = Vector2.new(0.5, 0)
-barBg.Position = UDim2.new(0.5, 0, 0, 100)
-barBg.Size = UDim2.new(0, 260, 0, 8)
+barBg.Position = UDim2.new(0.5, 0, 0, 107)
+barBg.Size = UDim2.new(0, 278, 0, 8)
 barBg.BackgroundColor3 = Color3.fromRGB(46, 50, 62)
 barBg.BorderSizePixel = 0
 barBg.Parent = card
@@ -226,8 +234,8 @@ gradient(barFill, Color3.fromRGB(120, 240, 170), Color3.fromRGB(48, 168, 108), 0
 
 local barText = makeLabel(card, {
 	Name = "BarText",
-	Position = UDim2.new(0, 0, 0, 112),
-	Size = UDim2.new(1, 0, 0, 14),
+	Position = UDim2.new(0, 0, 0, 120),
+	Size = UDim2.new(1, 0, 0, 18),
 	Text = "",
 	TextSize = 10,
 	TextColor3 = Color3.fromRGB(170, 190, 210),
@@ -318,7 +326,20 @@ local sprintLabel = makeLabel(gui, {
 	TextColor3 = Color3.fromRGB(220, 230, 245),
 	TextStrokeTransparency = 0.5,
 	TextXAlignment = Enum.TextXAlignment.Right,
+	Visible = not UserInputService.TouchEnabled,
 })
+local sprintButton = makeButton(gui, {
+	Name = "SprintButton",
+	AnchorPoint = Vector2.new(1, 1),
+	Position = UDim2.new(1, -16, 1, -210),
+	Size = UDim2.new(0, 132, 0, 42),
+	BackgroundColor3 = Color3.fromRGB(72, 106, 144),
+	Text = "SPRINT",
+	TextSize = 14,
+	Visible = UserInputService.TouchEnabled,
+})
+corner(sprintButton, 13)
+stroke(sprintButton, Color3.fromRGB(174, 210, 255), 2, 0.35)
 
 ---------------------------------------------------------------------
 -- Click effects
@@ -679,10 +700,164 @@ local function showPopup(text)
 end
 
 ---------------------------------------------------------------------
+-- Villager dialogue
+---------------------------------------------------------------------
+local dialogue = Instance.new("Frame")
+dialogue.Name = "VillagerDialogue"
+dialogue.AnchorPoint = Vector2.new(0.5, 0.5)
+dialogue.Position = UDim2.new(0.5, 0, 0.62, 0)
+dialogue.Size = UDim2.new(0.9, 0, 0, 260)
+dialogue.BackgroundColor3 = DARK
+dialogue.BackgroundTransparency = 0.03
+dialogue.Visible = false
+dialogue.ZIndex = 10
+dialogue.Parent = gui
+corner(dialogue, 18)
+stroke(dialogue, PURPLE, 2, 0.2)
+gradient(dialogue, Color3.fromRGB(42, 42, 64), Color3.fromRGB(18, 20, 30), 90)
+local dialogueSize = Instance.new("UISizeConstraint")
+dialogueSize.MinSize = Vector2.new(320, 260)
+dialogueSize.MaxSize = Vector2.new(420, 260)
+dialogueSize.Parent = dialogue
+
+local dialogueTitle = makeLabel(dialogue, {
+	Position = UDim2.new(0, 16, 0, 12),
+	Size = UDim2.new(1, -64, 0, 26),
+	Font = Enum.Font.GothamBlack,
+	Text = "Villager",
+	TextSize = 18,
+	TextColor3 = Color3.fromRGB(218, 202, 255),
+	ZIndex = 11,
+})
+local dialogueClose = makeButton(dialogue, {
+	Position = UDim2.new(1, -42, 0, 10),
+	Size = UDim2.new(0, 30, 0, 30),
+	BackgroundColor3 = GREY_BTN,
+	Text = "×",
+	TextSize = 20,
+	ZIndex = 11,
+})
+corner(dialogueClose, 9)
+local dialogueText = makeLabel(dialogue, {
+	Position = UDim2.new(0, 16, 0, 44),
+	Size = UDim2.new(1, -32, 0, 38),
+	Font = Enum.Font.GothamMedium,
+	Text = "What would you like to ask?",
+	TextSize = 14,
+	TextWrapped = true,
+	TextColor3 = Color3.fromRGB(225, 228, 240),
+	ZIndex = 11,
+})
+
+local function makeTalkButton(name, y, text)
+	local button = makeButton(dialogue, {
+		Name = name,
+		Position = UDim2.new(0, 12, 0, y),
+		Size = UDim2.new(1, -24, 0, 36),
+		BackgroundColor3 = Color3.fromRGB(56, 62, 82),
+		Text = text,
+		TextSize = 13,
+		TextColor3 = Color3.fromRGB(245, 243, 255),
+		ZIndex = 11,
+	})
+	corner(button, 10)
+	return button
+end
+
+local askNameButton = makeTalkButton("AskName", 90, "What's your name?")
+local askMoneyButton = makeTalkButton("AskMoney", 132, "Could you spare some coins?")
+local goodbyeButton = makeTalkButton("Goodbye", 174, "Goodbye")
+local offer33Button = makeTalkButton("Offer33", 86, "Ask for 33 coins  ·  75% chance")
+local offer44Button = makeTalkButton("Offer44", 128, "Ask for 44 coins  ·  50% chance")
+local offer55Button = makeTalkButton("Offer55", 170, "Ask for 55 coins  ·  9% chance")
+local dialogueBackButton = makeTalkButton("DialogueBack", 212, "Back")
+
+local activeNpcId
+local dialogueName = "Villager"
+local canAskMoney = false
+local function setDialogueMode(mode)
+	for _, button in ipairs({ askNameButton, askMoneyButton, goodbyeButton,
+		offer33Button, offer44Button, offer55Button, dialogueBackButton }) do
+		button.Visible = false
+	end
+	if mode == "main" then
+		askNameButton.Visible = true
+		askMoneyButton.Visible = true
+		goodbyeButton.Visible = true
+		askMoneyButton.Text = canAskMoney and "Could you spare some coins?" or "Money request already used"
+		askMoneyButton.Active = canAskMoney
+		askMoneyButton.BackgroundColor3 = canAskMoney and Color3.fromRGB(82, 70, 118) or GREY_BTN
+	elseif mode == "money" then
+		offer33Button.Visible = true
+		offer44Button.Visible = true
+		offer55Button.Visible = true
+		dialogueBackButton.Visible = true
+	end
+end
+
+local function closeDialogue()
+	if activeNpcId then
+		talkRemote:FireServer("Close", activeNpcId)
+	end
+	activeNpcId = nil
+	dialogue.Visible = false
+end
+
+local function requestTalk(action, amount)
+	if not activeNpcId then
+		return
+	end
+	setDialogueMode("waiting")
+	dialogueText.Text = action == "Name" and "Let me think..." or "Let's see..."
+	talkRemote:FireServer(action, activeNpcId, amount)
+end
+
+askNameButton.MouseButton1Click:Connect(function()
+	requestTalk("Name")
+end)
+askMoneyButton.MouseButton1Click:Connect(function()
+	if canAskMoney then
+		dialogueText.Text = "Choose an amount. You can try once with each villager."
+		setDialogueMode("money")
+	end
+end)
+offer33Button.MouseButton1Click:Connect(function()
+	requestTalk("Money", 33)
+end)
+offer44Button.MouseButton1Click:Connect(function()
+	requestTalk("Money", 44)
+end)
+offer55Button.MouseButton1Click:Connect(function()
+	requestTalk("Money", 55)
+end)
+dialogueBackButton.MouseButton1Click:Connect(function()
+	dialogueText.Text = "What would you like to ask?"
+	setDialogueMode("main")
+end)
+goodbyeButton.MouseButton1Click:Connect(closeDialogue)
+dialogueClose.MouseButton1Click:Connect(closeDialogue)
+
+talkRemote.OnClientEvent:Connect(function(action, npcId, name, available)
+	if action == "Open" then
+		activeNpcId = npcId
+		dialogueName = name or "Villager"
+		canAskMoney = available == true
+		dialogueTitle.Text = "Talking to " .. dialogueName
+		dialogueText.Text = "What would you like to ask?"
+		dialogue.Visible = true
+		setDialogueMode("main")
+	elseif action == "Reply" and dialogue.Visible then
+		dialogueText.Text = npcId or ""
+		canAskMoney = name == true
+		setDialogueMode("main")
+	end
+end)
+
+---------------------------------------------------------------------
 -- State refresh
 ---------------------------------------------------------------------
 local current = {
-	coins = 0, level = 1, nextCost = 50, maxLevel = 15, clickPower = 1, income = 0,
+	coins = 0, level = 1, nextCost = 50, maxLevel = 50, clickPower = 1, income = 0,
 	up = {}, shop = {}, studs = 0, rebirths = 0, rebirthStuds = 0, quests = {},
 	clockTime = 12, daylight = 1, dayMultiplier = 1,
 }
@@ -712,8 +887,8 @@ local function refresh(state)
 	end
 	coinTween = tween(coinValue, 0.35, { Value = current.coins })
 
-	infoLabel.Text = "Lvl " .. tostring(current.level) .. "  ·  click +" .. formatNumber(current.clickPower)
-		.. "  ·  " .. formatNumber(current.income) .. "/s"
+	infoLabel.Text = "House Lv. " .. tostring(current.level) .. "  ·  +" .. formatNumber(current.clickPower)
+		.. "/tap  ·  " .. formatNumber(current.income) .. "/s"
 	studsLabel.Text = "Studs: " .. formatNumber(current.studs) .. "  ·  rebirths: " .. tostring(current.rebirths)
 		.. "  (x" .. string.format("%.1f", 1 + (current.studs or 0) * 0.1) .. ")"
 
@@ -824,12 +999,12 @@ local function setSprinting(on)
 	local char = player.Character
 	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
 	if humanoid then
-		if not baseSpeed then
-			baseSpeed = humanoid.WalkSpeed
-			sprintSpeed = Config.SPRINT_SPEED or (baseSpeed * 1.9)
-		end
+		baseSpeed = baseSpeed or Config.WALK_SPEED or humanoid.WalkSpeed
+		sprintSpeed = Config.SPRINT_SPEED or (baseSpeed * 1.9)
 		humanoid.WalkSpeed = on and sprintSpeed or baseSpeed
 	end
+	sprintButton.Text = on and "SPRINTING" or "SPRINT"
+	sprintButton.BackgroundColor3 = on and Color3.fromRGB(74, 154, 112) or Color3.fromRGB(72, 106, 144)
 end
 
 local function bindSprint()
@@ -858,6 +1033,10 @@ local function bindSprint()
 end
 
 bindSprint()
+sprintButton.MouseButton1Click:Connect(function()
+	setSprinting(not sprinting)
+	pressAnim(sprintButton)
+end)
 
 local function applyWalkSpeed()
 	if sprinting then
@@ -870,7 +1049,7 @@ player.CharacterAdded:Connect(function(char)
 	if humanoid then
 		baseSpeed = Config.WALK_SPEED or humanoid.WalkSpeed
 		humanoid.WalkSpeed = baseSpeed
-		_ = applyWalkSpeed
+		applyWalkSpeed()
 	end
 end)
 

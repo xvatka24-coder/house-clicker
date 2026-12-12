@@ -10,16 +10,21 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 
 local World = {}
+local islandGround
+local boundaryFolder
+local islandHalfW, islandHalfD = 260, 220
 
--- Plots sit right behind the plaza, close to the village.
+-- The first plot is centered behind the plaza; later plots fill safe outer rows.
 World.PLOT_Z = 92
-World.PLOT_SPACING = 104
 World.SPAWN = CFrame.new(0, 4, 26)
 
 function World.plotBase(index)
-	local column = index % 6
-	local row = math.floor(index / 6)
-	return CFrame.new((column - 2.5) * World.PLOT_SPACING, 0, World.PLOT_Z + row * 96)
+	local columns = { 0, -72, 72, -144, 144, -216, 216 }
+	local rows = { World.PLOT_Z, -122, 170, -184 }
+	local row = math.floor(index / #columns) + 1
+	local column = index % #columns + 1
+	local z = rows[row] or (rows[#rows] - (row - #rows) * 60)
+	return CFrame.new(columns[column], 0, z)
 end
 
 ---------------------------------------------------------------------
@@ -85,11 +90,11 @@ local lamps = {}
 
 local function lamp(parent, cf, scale)
 	scale = scale or 1
-	local glow = ball(parent, Vector3.new(1.1 * scale, 1.1 * scale, 1.1 * scale), cf, WARM, Enum.Material.Neon)
+	local glow = ball(parent, Vector3.new(0.9 * scale, 0.9 * scale, 0.9 * scale), cf, WARM, Enum.Material.Neon)
 	glow.Transparency = 1
 	local light = Instance.new("PointLight")
 	light.Brightness = 0
-	light.Range = 30 * scale
+	light.Range = 18 * scale
 	light.Color = WARM
 	light.Parent = glow
 	lamps[#lamps + 1] = { glow = glow, light = light }
@@ -153,7 +158,7 @@ local function villageHouse(parent, base, w, h, d, wallColor, roofColor)
 
 	-- roof
 	solid(parent, Vector3.new(w + 1.6, 0.5, d + 1.6),
-		base * CFrame.new(0, 1 + h + 0.25, 0), roofColor, Enum.Material.Slate)
+		base * CFrame.new(0, h + 0.25, 0), roofColor, Enum.Material.Slate)
 
 	-- door frame and windows
 	part(parent, Vector3.new(doorW + 0.6, 0.3, 0.35),
@@ -185,10 +190,10 @@ end
 
 local function lampPost(parent, base)
 	part(parent, Vector3.new(0.3, 8, 0.3), base * CFrame.new(0, 4, 0), STONE2, Enum.Material.Metal)
-	lamp(parent, base * CFrame.new(0, 8.7, 0))
-	-- lantern housing so the lamp post reads as a real object
-	part(parent, Vector3.new(1.4, 0.3, 1.4), base * CFrame.new(0, 9.5, 0), STONE2, Enum.Material.Metal)
-	part(parent, Vector3.new(1.4, 0.3, 1.4), base * CFrame.new(0, 7.9, 0), STONE2, Enum.Material.Metal)
+	lamp(parent, base * CFrame.new(0, 8.75, 0))
+	-- The caps meet the post and the glowing bulb without visible gaps.
+	part(parent, Vector3.new(1.4, 0.3, 1.4), base * CFrame.new(0, 9.35, 0), STONE2, Enum.Material.Metal)
+	part(parent, Vector3.new(1.4, 0.3, 1.4), base * CFrame.new(0, 8.15, 0), STONE2, Enum.Material.Metal)
 end
 
 local function well(parent, base)
@@ -244,7 +249,7 @@ local function shopBuilding(parent, base)
 		base * CFrame.new(0, floorY + 1, d / 2 - 1.8), WALL2, Enum.Material.SmoothPlastic, 1)
 	blocker.CanCollide = true
 
-	solid(parent, Vector3.new(w + 2, 0.6, d + 2), base * CFrame.new(0, 1 + h + 0.3, 0), ROOF_GOLD, Enum.Material.Slate)
+	solid(parent, Vector3.new(w + 2, 0.6, d + 2), base * CFrame.new(0, h + 0.3, 0), ROOF_GOLD, Enum.Material.Slate)
 
 	for _, x in ipairs({ -w * 0.32, w * 0.32 }) do
 		part(parent, Vector3.new(4, 3.6, 0.35), base * CFrame.new(x, 1 + h * 0.6, d / 2 + 0.18),
@@ -308,68 +313,120 @@ end
 ---------------------------------------------------------------------
 local npcs = {}
 
-local function buildNpc(parent, startCF, shirt, pants, skin, path, phase)
+local function buildNpc(parent, startCF, path, startIndex, npcId, name, variant)
 	local model = Instance.new("Model")
 	model.Name = "Villager"
+	model:SetAttribute("NpcId", npcId)
+	model:SetAttribute("VillagerName", name)
 
-	-- Rounded body built from a ball and a cylinder for a softer look.
-	local body = part(model, Vector3.new(1.5, 2, 0.95), startCF, shirt, Enum.Material.Fabric)
-	body.Name = "Body"
-	model.PrimaryPart = body
-	part(model, Vector3.new(1.2, 1.2, 1.2), startCF, skin, Enum.Material.SmoothPlastic).Name = "Head"
-	part(model, Vector3.new(0.62, 0.5, 0.62), startCF, WOOD_DARK, Enum.Material.Fabric).Name = "Hair"
+	local shirtGrays = {
+		Color3.fromRGB(132, 136, 142), Color3.fromRGB(148, 151, 156),
+		Color3.fromRGB(118, 123, 130), Color3.fromRGB(158, 160, 164),
+		Color3.fromRGB(126, 130, 136), Color3.fromRGB(142, 145, 150),
+	}
+	local shirt = shirtGrays[variant]
+	local skin = Color3.fromRGB(184, 186, 190)
+	local pants = Color3.fromRGB(88, 92, 100)
 
-	local limb = function(name, color)
-		local p = part(model, Vector3.new(0.5, 1.6, 0.5), startCF, color, Enum.Material.Fabric)
-		p.Name = name
+	local root = part(model, Vector3.new(2, 2, 1), startCF * CFrame.new(0, 3, 0), skin, Enum.Material.SmoothPlastic, 1)
+	root.Name = "HumanoidRootPart"
+	model.PrimaryPart = root
+
+	local function rigPart(partName, size, color, localCF)
+		local p = part(model, size, startCF * CFrame.new(0, 3, 0) * localCF, color, Enum.Material.SmoothPlastic)
+		p.Name = partName
+		p.Anchored = false
+		p.Massless = true
 		return p
 	end
-	local armL = limb("ArmL", shirt)
-	local armR = limb("ArmR", shirt)
-	local legL = limb("LegL", pants)
-	local legR = limb("LegR", pants)
+
+	local torso = rigPart("Torso", Vector3.new(2, 2, 1), shirt, CFrame.new())
+	local head = rigPart("Head", Vector3.new(2, 1, 1), skin, CFrame.new(0, 1.5, 0))
+	local leftArm = rigPart("Left Arm", Vector3.new(1, 2, 1), shirt, CFrame.new(-1.5, 0, 0))
+	local rightArm = rigPart("Right Arm", Vector3.new(1, 2, 1), shirt, CFrame.new(1.5, 0, 0))
+	local leftLeg = rigPart("Left Leg", Vector3.new(1, 2, 1), pants, CFrame.new(-0.5, -2, 0))
+	local rightLeg = rigPart("Right Leg", Vector3.new(1, 2, 1), pants, CFrame.new(0.5, -2, 0))
+
+	local function joint(parentPart, jointName, part0, part1, c0, c1)
+		local motor = Instance.new("Motor6D")
+		motor.Name = jointName
+		motor.Part0 = part0
+		motor.Part1 = part1
+		motor.C0 = c0
+		motor.C1 = c1
+		motor.Parent = parentPart
+		return motor
+	end
+
+	local rootJoint = joint(root, "RootJoint", root, torso, CFrame.new(), CFrame.new())
+	joint(torso, "Neck", torso, head, CFrame.new(0, 1, 0), CFrame.new(0, -0.5, 0))
+	local leftShoulderC0 = CFrame.new(-1, 0.5, 0)
+	local rightShoulderC0 = CFrame.new(1, 0.5, 0)
+	local leftHipC0 = CFrame.new(-0.5, -1, 0)
+	local rightHipC0 = CFrame.new(0.5, -1, 0)
+	local leftShoulder = joint(torso, "Left Shoulder", torso, leftArm,
+		leftShoulderC0, CFrame.new(0.5, 0.5, 0))
+	local rightShoulder = joint(torso, "Right Shoulder", torso, rightArm,
+		rightShoulderC0, CFrame.new(-0.5, 0.5, 0))
+	local leftHip = joint(torso, "Left Hip", torso, leftLeg,
+		leftHipC0, CFrame.new(0, 1, 0))
+	local rightHip = joint(torso, "Right Hip", torso, rightLeg,
+		rightHipC0, CFrame.new(0, 1, 0))
+
+	local face = Instance.new("Decal")
+	face.Name = "face"
+	face.Texture = "rbxasset://textures/face.png"
+	face.Face = Enum.NormalId.Front
+	face.Parent = head
+
+	local humanoid = Instance.new("Humanoid")
+	humanoid.DisplayName = name
+	humanoid.WalkSpeed = 0
+	humanoid.JumpPower = 0
+	humanoid.AutoRotate = false
+	humanoid.Parent = model
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "TalkPrompt"
 	prompt.ActionText = "Talk"
-	prompt.ObjectText = "Villager"
+	prompt.ObjectText = name
+	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = 12
 	prompt.RequiresLineOfSight = false
-	prompt.Parent = body
+	prompt.Parent = torso
 
 	model.Parent = parent
 
 	npcs[#npcs + 1] = {
 		model = model,
-		body = body,
-		head = model.Head,
-		hair = model.Hair,
-		armL = armL,
-		armR = armR,
-		legL = legL,
-		legR = legR,
+		root = root,
+		rootJoint = rootJoint,
+		leftShoulder = leftShoulder,
+		rightShoulder = rightShoulder,
+		leftHip = leftHip,
+		rightHip = rightHip,
+		leftShoulderC0 = leftShoulderC0,
+		rightShoulderC0 = rightShoulderC0,
+		leftHipC0 = leftHipC0,
+		rightHipC0 = rightHipC0,
 		path = path,
-		index = 1,
-		phase = phase or 0,
+		index = startIndex,
+		phase = math.random() * math.pi * 2,
 		waiting = 0,
 		position = startCF.Position,
 		lookAt = startCF.LookVector,
-		speed = 6 + math.random() * 3,
+		speed = 5 + math.random() * 1.5,
 	}
 	return model
 end
 
 local function startNpcs()
-	for _, npc in ipairs(npcs) do
-		npc.position = npc.path[1]
-	end
-
 	RunService.Heartbeat:Connect(function(dt)
 		for _, npc in ipairs(npcs) do
 			local target = npc.path[npc.index]
 			if npc.waiting > 0 then
-				npc.waiting -= dt
+				npc.waiting = math.max(0, npc.waiting - dt)
 			else
 				local flatTarget = Vector3.new(target.X, npc.position.Y, target.Z)
 				local delta = flatTarget - npc.position
@@ -383,36 +440,23 @@ local function startNpcs()
 					npc.lookAt = delta.Unit
 				end
 			end
-			npc.phase += dt * (npc.waiting > 0 and 2 or 7)
 
-			local swing = npc.waiting > 0 and 0 or math.sin(npc.phase) * 0.5
-			local bob = npc.waiting > 0 and 0 or math.abs(math.sin(npc.phase)) * 0.12
-			local root = CFrame.new(npc.position + Vector3.new(0, 1.2 + bob, 0),
-				npc.position + npc.lookAt + Vector3.new(0, 1.2 + bob, 0))
-
-			npc.body.CFrame = root + Vector3.new(0, 0.5, 0)
-			npc.head.CFrame = root + Vector3.new(0, 2.05, 0)
-			npc.hair.CFrame = root + Vector3.new(0, 2.55, 0)
-			npc.armL.CFrame = root * CFrame.new(-1.02, 1.8, 0) * CFrame.Angles(-swing, 0, 0) * CFrame.new(0, -0.8, 0)
-			npc.armR.CFrame = root * CFrame.new(1.02, 1.8, 0) * CFrame.Angles(swing, 0, 0) * CFrame.new(0, -0.8, 0)
-			npc.legL.CFrame = root * CFrame.new(-0.36, 0, 0) * CFrame.Angles(swing, 0, 0) * CFrame.new(0, -0.8, 0)
-			npc.legR.CFrame = root * CFrame.new(0.36, 0, 0) * CFrame.Angles(-swing, 0, 0) * CFrame.new(0, -0.8, 0)
+			local walking = npc.waiting <= 0
+			npc.phase += dt * (walking and 8 or 2)
+			local swing = walking and math.sin(npc.phase) * 0.65 or math.sin(npc.phase) * 0.035
+			local bob = walking and math.abs(math.sin(npc.phase * 2)) * 0.08 or 0
+			local rootCF = CFrame.lookAt(npc.position + Vector3.new(0, 3 + bob, 0),
+				npc.position + npc.lookAt + Vector3.new(0, 3 + bob, 0))
+			npc.root.CFrame = rootCF
+			npc.leftShoulder.C0 = npc.leftShoulderC0 * CFrame.Angles(swing, 0, 0)
+			npc.rightShoulder.C0 = npc.rightShoulderC0 * CFrame.Angles(-swing, 0, 0)
+			npc.leftHip.C0 = npc.leftHipC0 * CFrame.Angles(-swing, 0, 0)
+			npc.rightHip.C0 = npc.rightHipC0 * CFrame.Angles(swing, 0, 0)
 		end
 	end)
 end
 
 local function spawnNpcs(parent)
-	local shirts = {
-		Color3.fromRGB(64, 112, 190), Color3.fromRGB(190, 72, 74),
-		Color3.fromRGB(88, 152, 96), Color3.fromRGB(220, 186, 96),
-		Color3.fromRGB(120, 82, 158), Color3.fromRGB(64, 156, 168),
-	}
-	local skins = {
-		Color3.fromRGB(236, 190, 156), Color3.fromRGB(214, 164, 124),
-		Color3.fromRGB(198, 148, 112), Color3.fromRGB(244, 206, 172),
-	}
-	local pants = Color3.fromRGB(52, 58, 74)
-
 	local plaza = {
 		Vector3.new(-16, 0, -14), Vector3.new(16, 0, -14),
 		Vector3.new(16, 0, 14), Vector3.new(-16, 0, 14),
@@ -427,13 +471,14 @@ local function spawnNpcs(parent)
 	}
 
 	local specs = {
-		{ plaza, 1 }, { plaza, 3 }, { shopPath, 5 }, { lanePath, 2 }, { plaza, 5 }, { lanePath, 0 },
+		{ plaza, 1, "Alex" }, { plaza, 3, "Jamie" }, { shopPath, 1, "Morgan" },
+		{ lanePath, 2, "Riley" }, { plaza, 4, "Casey" }, { lanePath, 4, "Taylor" },
 	}
 	for i, spec in ipairs(specs) do
 		local path = spec[1]
-		local start = path[1] + Vector3.new(i * 2 - 6, 0, 0)
-		buildNpc(parent, CFrame.new(start), shirts[(i - 1) % #shirts + 1], pants,
-			skins[(i - 1) % #skins + 1], path, spec[2])
+		local startIndex = spec[2]
+		local start = path[startIndex] + Vector3.new(i * 2 - 6, 0, 0)
+		buildNpc(parent, CFrame.new(start), path, startIndex, "villager_" .. tostring(i), spec[3], i)
 	end
 end
 
@@ -458,6 +503,25 @@ local function buildFence(parent, halfW, halfD)
 	end
 end
 
+function World.ensurePlotIndex(index)
+	if not islandGround or not boundaryFolder then
+		return
+	end
+
+	local base = World.plotBase(index)
+	local plotMargin = 40
+	local requiredHalfW = math.max(islandHalfW, math.abs(base.X) + plotMargin)
+	local requiredHalfD = math.max(islandHalfD, math.abs(base.Z) + plotMargin)
+	if requiredHalfW == islandHalfW and requiredHalfD == islandHalfD then
+		return
+	end
+
+	islandHalfW, islandHalfD = requiredHalfW, requiredHalfD
+	islandGround.Size = Vector3.new(islandHalfW * 2, 8, islandHalfD * 2)
+	boundaryFolder:ClearAllChildren()
+	buildFence(boundaryFolder, islandHalfW, islandHalfD)
+end
+
 ---------------------------------------------------------------------
 -- Day and night
 ---------------------------------------------------------------------
@@ -476,7 +540,7 @@ local function applyLighting(ct)
 	for _, entry in ipairs(lamps) do
 		if lit then
 			entry.glow.Transparency = 0
-			entry.light.Brightness = 2.6
+			entry.light.Brightness = 0.7
 		else
 			entry.glow.Transparency = 1
 			entry.light.Brightness = 0
@@ -503,6 +567,7 @@ function World.build()
 		old:Destroy()
 	end
 	lamps = {}
+	npcs = {}
 
 	-- The baseplate spawn is replaced by our own spawn point on the plaza.
 	local defaultSpawn = workspace:FindFirstChildOfClass("SpawnLocation")
@@ -525,11 +590,13 @@ function World.build()
 	spawn.Duration = 0
 	spawn.Parent = worldFolder
 
-	local halfW, halfD = 260, 165
-	local ground = solid(worldFolder, Vector3.new(halfW * 2, 8, halfD * 2), CFrame.new(0, -4, 0),
+	islandHalfW, islandHalfD = 260, 220
+	islandGround = solid(worldFolder, Vector3.new(islandHalfW * 2, 8, islandHalfD * 2), CFrame.new(0, -4, 0),
 		GRASS, Enum.Material.Grass)
-	_ = ground
-	buildFence(worldFolder, halfW, halfD)
+	boundaryFolder = Instance.new("Folder")
+	boundaryFolder.Name = "IslandBoundary"
+	boundaryFolder.Parent = worldFolder
+	buildFence(boundaryFolder, islandHalfW, islandHalfD)
 
 	-- plaza tiles
 	for x = -3, 3 do
@@ -551,8 +618,8 @@ function World.build()
 		solid(worldFolder, Vector3.new(8, 0.22, 6), CFrame.new(0, 0.11, 40 + i * 7), STONE2, Enum.Material.Concrete)
 	end
 
-	villageHouse(worldFolder, CFrame.new(-92, 0, 62), 22, 11, 16, WALL, ROOF)
-	villageHouse(worldFolder, CFrame.new(92, 0, 62), 20, 10, 15, WALL2, ROOF_GOLD)
+	villageHouse(worldFolder, CFrame.new(-92, 0, 42), 22, 11, 16, WALL, ROOF)
+	villageHouse(worldFolder, CFrame.new(92, 0, 42), 20, 10, 15, WALL2, ROOF_GOLD)
 	villageHouse(worldFolder, CFrame.new(-104, 0, -62), 26, 12, 16, WALL, ROOF)
 	villageHouse(worldFolder, CFrame.new(104, 0, -62), 20, 10, 15, WALL2, ROOF)
 
@@ -575,10 +642,18 @@ function World.build()
 	for _, spec in ipairs({
 		{ Vector3.new(-72, 0, 6), 1.1 }, { Vector3.new(76, 0, -4), 1.05 },
 		{ Vector3.new(-140, 0, 40), 1.0 }, { Vector3.new(140, 0, 34), 1.2 },
-		{ Vector3.new(-150, 0, -90), 0.95 }, { Vector3.new(148, 0, -96), 1.1 },
-		{ Vector3.new(-190, 0, 70), 1.0 }, { Vector3.new(190, 0, 66), 1.05 },
-		{ Vector3.new(-60, 0, 108), 1.0 }, { Vector3.new(60, 0, 108), 1.1 },
 		{ Vector3.new(-170, 0, 130), 1.0 }, { Vector3.new(170, 0, 130), 1.0 },
+		{ Vector3.new(-240, 0, -70), 0.95 }, { Vector3.new(240, 0, -70), 1.05 },
+		{ Vector3.new(-240, 0, -15), 1.0 }, { Vector3.new(240, 0, -15), 1.1 },
+		{ Vector3.new(-240, 0, 40), 1.0 }, { Vector3.new(240, 0, 40), 1.05 },
+		{ Vector3.new(-180, 0, -210), 0.9 }, { Vector3.new(-120, 0, -210), 1.0 },
+		{ Vector3.new(-60, 0, -210), 0.95 }, { Vector3.new(0, 0, -210), 1.05 },
+		{ Vector3.new(60, 0, -210), 1.0 }, { Vector3.new(120, 0, -210), 0.9 },
+		{ Vector3.new(180, 0, -210), 1.05 },
+		{ Vector3.new(-180, 0, 210), 1.0 }, { Vector3.new(-120, 0, 210), 0.9 },
+		{ Vector3.new(-60, 0, 210), 1.05 }, { Vector3.new(0, 0, 210), 0.95 },
+		{ Vector3.new(60, 0, 210), 1.0 }, { Vector3.new(120, 0, 210), 1.05 },
+		{ Vector3.new(180, 0, 210), 0.9 },
 	}) do
 		tree(worldFolder, CFrame.new(spec[1]), spec[2])
 	end

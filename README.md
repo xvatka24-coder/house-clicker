@@ -37,11 +37,11 @@ To update: `git pull` inside `clicker`; connected Rojo refreshes Studio on its o
 
 ## Game rules
 
-- **CLICK** earns coins. Click power scales with the house level, so a new level costs about 120 clicks.
+- **CLICK** earns coins. Click power scales with the house level; later house levels require substantially more clicks.
 - 10% crit chance, a crit pays triple.
 - **UPGRADE HOUSE** buys the next level, the house grows.
 - Passive income is a share of click power, boosted by the drone and the auto clicker.
-- The house maxes out at level 15.
+- The house maxes out at level 50. It grows through level 15 and continues to scale gradually through level 50.
 
 ## Day and night
 
@@ -51,7 +51,7 @@ To update: `git pull` inside `clicker`; connected Rojo refreshes Studio on its o
 
 ## Sprint
 
-- Hold **Shift** to sprint (30 studs/s instead of 16).
+- Hold **Shift** to sprint on keyboard (30 studs/s instead of 16); tap the on-screen **SPRINT** toggle on touch devices.
 
 ## Upgrades (UPGRADES button)
 
@@ -84,12 +84,12 @@ Shop purchases are never lost on rebirth.
 
 ## Villagers and quests
 
-- Six villagers walk around the plaza, to the shop and along the lane. Walk up and press **E** — they say a line and hand out coins (once per villager).
+- Six gray R6 villagers walk around the plaza, to the shop and along the lane. Walk up and press **E** to ask their name or request money: 33 coins at 75%, 44 at 50%, or 55 at 9%. Each villager allows one money attempt per player; attempts and name-talk quest progress are saved.
 - Seven quest chains: clicks, house upgrades, upgrade purchases, earnings, talks, shop purchases and rebirths. Rewards are claimed by hand in the QUESTS menu or at the quest board.
 
 ## Saving
 
-- Coins, house level, upgrades, shop goods, studs, rebirths and quests live in a Roblox DataStore: autosave every 45 seconds, plus on leave and on server shutdown.
+- Coins, house level, upgrades, shop goods, studs, rebirths, quests and villager money attempts live in a Roblox DataStore: autosave every 45 seconds, plus on leave and on server shutdown.
 - Time away earns offline income, up to 4 hours.
 - For saving to work: **File → Publish to Roblox**, then **Game Settings → Security → Enable Studio Access to API Services**.
 - If the DataStore is unavailable the game still runs, but progress is not saved and a message says so.
@@ -97,7 +97,7 @@ Shop purchases are never lost on rebirth.
 ## World
 
 - A compact island with a stone rim and invisible walls, so nobody falls off the edge.
-- The plaza sits right next to the player plots: a well, the quest board, marble statues, four neighbour houses, the shop building, benches, lamps and trees.
+- The first player house sits centered just behind the plaza; later plots fill spaced rows, expanding the island boundary when needed. The plaza has a well, quest board, marble statues, four neighbour houses, a shop building, benches, lamps and extra trees around the edges.
 - Village houses are solid: walls block movement, the doorway has a stop just inside, so houses cannot be entered.
 - What appears on the plot as the house grows:
 
@@ -112,3 +112,4 @@ Shop purchases are never lost on rebirth.
 | 10 | fence with a gate and a golden roof |
 | 11 | pool |
 | 12 | fountain and lamps |
+| 15–50 | gradual house scaling continues, with the level cap at 50 |

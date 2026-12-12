@@ -3,13 +3,18 @@
 
 local Config = {}
 
-Config.MAX_LEVEL = 15
+Config.MAX_LEVEL = 50
+Config.MAX_COINS = 1e30
 
 -- Price of the next house level (index = current level).
 Config.HOUSE_COSTS = {
 	50, 180, 640, 2300, 8200, 29000, 105000, 380000, 1350000, 4900000,
 	17800000, 64000000, 230000000, 830000000,
 }
+for level = #Config.HOUSE_COSTS + 1, Config.MAX_LEVEL - 1 do
+	local growth = level < 25 and 1.75 or 1.8
+	Config.HOUSE_COSTS[level] = math.floor(Config.HOUSE_COSTS[level - 1] * growth)
+end
 
 -- Click: crit chance and its multiplier.
 Config.CRIT_CHANCE = 0.1
@@ -54,10 +59,30 @@ function Config.shopCost(def, level)
 	return math.floor(def.cost * def.growth ^ level)
 end
 
--- Base click power: a new house level costs about 120 clicks.
+function Config.formatNumber(value)
+	local number = math.max(0, tonumber(value) or 0)
+	if number < 1000000 then
+		local rounded = math.floor(number + 0.5)
+		local grouped = tostring(rounded):reverse():gsub("(%d%d%d)", "%1 "):reverse()
+		return (grouped:gsub("^%s+", ""))
+	end
+
+	local suffixes = { "K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No", "Dc" }
+	local suffix = 0
+	while number >= 1000 and suffix < #suffixes do
+		number /= 1000
+		suffix += 1
+	end
+	if number >= 1000 then
+		return string.format("%.2e", tonumber(value) or 0)
+	end
+	return string.format(number >= 100 and "%.0f%s" or "%.1f%s", number, suffixes[suffix])
+end
+
+-- Base click power: a new house level takes about 400 clicks without boosts.
 function Config.baseClickPower(level)
 	local index = math.clamp(level, 1, #Config.HOUSE_COSTS)
-	return math.max(1, math.ceil(Config.HOUSE_COSTS[index] / 120))
+	return math.max(1, math.ceil(Config.HOUSE_COSTS[index] / 400))
 end
 
 function Config.studsBonus(studs)

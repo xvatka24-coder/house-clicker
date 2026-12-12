@@ -78,6 +78,7 @@ end
 
 local function getHouse(st)
 	local idx = st.index or 0
+	World.ensurePlotIndex(idx)
 	local plot = plotsFolder:FindFirstChild("Plot_" .. idx)
 	if not plot then
 		plot = Instance.new("Model")
@@ -144,7 +145,7 @@ local function normalizeData(raw)
 	end
 
 	return {
-		coins = math.clamp(safeNumber(raw.coins, 0), 0, 1e15),
+		coins = math.clamp(safeNumber(raw.coins, 0), 0, Config.MAX_COINS),
 		level = math.clamp(math.floor(safeNumber(raw.level, 1)), 1, Config.MAX_LEVEL),
 		up = up,
 		shop = shop,
@@ -152,6 +153,7 @@ local function normalizeData(raw)
 		studs = math.max(0, math.floor(safeNumber(raw.studs, 0))),
 		rebirths = math.max(0, math.floor(safeNumber(raw.rebirths, 0))),
 		conversed = type(raw.conversed) == "table" and raw.conversed or {},
+		moneyTried = type(raw.moneyTried) == "table" and raw.moneyTried or {},
 		savedAt = math.max(0, math.floor(safeNumber(raw.savedAt, 0))),
 	}
 end
@@ -236,7 +238,7 @@ local function awardCoins(st, amount, isClick)
 	if amount <= 0 then
 		return
 	end
-	st.coins = math.min(st.coins + amount, 1e15)
+	st.coins = math.min(st.coins + amount, Config.MAX_COINS)
 	advanceQuest(st, "earn", amount)
 	if isClick then
 		advanceQuest(st, "clicks", 1)
@@ -333,7 +335,7 @@ local function savePlayer(player)
 	end
 	st.saving = true
 
-	local up, shop, quests, conversed = {}, {}, {}, {}
+	local up, shop, quests, conversed, moneyTried = {}, {}, {}, {}, {}
 	for id, level in pairs(st.up) do
 		up[id] = level
 	end
@@ -346,9 +348,12 @@ local function savePlayer(player)
 	for id, value in pairs(st.conversed) do
 		conversed[id] = value
 	end
+	for id, value in pairs(st.moneyTried) do
+		moneyTried[id] = value
+	end
 
 	local snapshot = {
-		version = 2,
+		version = 3,
 		coins = st.coins,
 		level = st.level,
 		up = up,
@@ -357,6 +362,7 @@ local function savePlayer(player)
 		studs = st.studs,
 		rebirths = st.rebirths,
 		conversed = conversed,
+		moneyTried = moneyTried,
 		savedAt = os.time(),
 	}
 
@@ -413,6 +419,7 @@ local function setupPlayer(player)
 		studs = saved.studs,
 		rebirths = saved.rebirths,
 		conversed = saved.conversed,
+		moneyTried = saved.moneyTried,
 		player = player,
 		canSave = canSave,
 		onHouseClick = handleClick,
@@ -442,7 +449,7 @@ local function setupPlayer(player)
 	if not canSave then
 		popupRemote:FireClient(player, "Saving is off: publish the game and enable API Services")
 	elseif offlineCoins > 0 then
-		popupRemote:FireClient(player, "While you were away: +" .. tostring(offlineCoins) .. " coins")
+		popupRemote:FireClient(player, "While you were away: +" .. Config.formatNumber(offlineCoins) .. " coins")
 	end
 end
 
@@ -484,7 +491,7 @@ upgradeRemote.OnServerEvent:Connect(function(player)
 		return
 	end
 	if st.coins < cost then
-		popupRemote:FireClient(player, "You need " .. cost .. " coins")
+		popupRemote:FireClient(player, "You need " .. Config.formatNumber(cost) .. " coins")
 		return
 	end
 
@@ -511,7 +518,7 @@ buyRemote.OnServerEvent:Connect(function(player, id)
 
 	local cost = Config.upgradeCost(def, level)
 	if st.coins < cost then
-		popupRemote:FireClient(player, "You need " .. cost .. " coins")
+		popupRemote:FireClient(player, "You need " .. Config.formatNumber(cost) .. " coins")
 		return
 	end
 
@@ -538,7 +545,7 @@ shopRemote.OnServerEvent:Connect(function(player, id)
 
 	local cost = Config.shopCost(def, level)
 	if st.coins < cost then
-		popupRemote:FireClient(player, "You need " .. cost .. " coins")
+		popupRemote:FireClient(player, "You need " .. Config.formatNumber(cost) .. " coins")
 		return
 	end
 
@@ -580,7 +587,7 @@ rebirthRemote.OnServerEvent:Connect(function(player)
 
 	rebuild(st)
 	sendState(player)
-	popupRemote:FireClient(player, "Reborn! +" .. gained .. " studs")
+	popupRemote:FireClient(player, "Reborn! +" .. Config.formatNumber(gained) .. " studs")
 end)
 
 questClaimRemote.OnServerEvent:Connect(function(player, id)
@@ -597,33 +604,43 @@ questClaimRemote.OnServerEvent:Connect(function(player, id)
 	end
 
 	local reward = Config.questReward(def, quest.stage)
-	st.coins = math.min(st.coins + reward, 1e15)
+	st.coins = math.min(st.coins + reward, Config.MAX_COINS)
 	advanceQuest(st, "earn", reward)
 	quest.stage = math.min(quest.stage + 1, MAX_QUEST_STAGE)
 	quest.progress = 0
 	sendState(player)
-	popupRemote:FireClient(player, "Quest complete: +" .. tostring(reward) .. " coins")
+	popupRemote:FireClient(player, "Quest complete: +" .. Config.formatNumber(reward) .. " coins")
 end)
 
--- Talking to a villager: a line and some coins, once per villager.
-local talkLines = {
-	"Nice house you are growing there.",
-	"Check the shop, there is something new.",
-	"Rebirth and you will have more studs.",
-	"Fine weather today.",
+-- Villager dialogue is server-authoritative; each name counts once for the talk quest,
+-- and each villager gives one persisted money attempt per player.
+local MONEY_OFFERS = {
+	[33] = 0.75,
+	[44] = 0.50,
+	[55] = 0.09,
 }
+local TALK_DISTANCE = 14
+local TALK_TIMEOUT = 45
 
--- Персонажи живут в папке Village; у каждого свой номер для ключа разговора.
-local npcCounters = {}
-local function npcKey(model, player)
-	local id = model:GetAttribute("NpcId")
-	if not id then
-		local counter = (npcCounters[model.Parent] or 0) + 1
-		npcCounters[model.Parent] = counter
-		id = model.Parent.Name .. "_" .. counter
-		model:SetAttribute("NpcId", id)
+local function findVillager(npcId)
+	local village = workspace:FindFirstChild("Village")
+	if not village then
+		return nil
 	end
-	return tostring(id) .. "_" .. tostring(player.UserId)
+	for _, model in ipairs(village:GetChildren()) do
+		if model:IsA("Model") and model:GetAttribute("NpcId") == npcId then
+			return model
+		end
+	end
+	return nil
+end
+
+local function playerNearVillager(player, model)
+	local character = player.Character
+	local playerRoot = character and character:FindFirstChild("HumanoidRootPart")
+	local npcRoot = model and model:FindFirstChild("HumanoidRootPart")
+	return playerRoot ~= nil and npcRoot ~= nil
+		and (playerRoot.Position - npcRoot.Position).Magnitude <= TALK_DISTANCE
 end
 
 ProximityPromptService.PromptTriggered:Connect(function(prompt, player)
@@ -631,21 +648,72 @@ ProximityPromptService.PromptTriggered:Connect(function(prompt, player)
 		return
 	end
 	local st = states[player]
-	if not st then
-		return
-	end
-	local key = npcKey(prompt.Parent.Parent, player)
-	if st.conversed[key] then
-		popupRemote:FireClient(player, talkLines[math.random(#talkLines)])
+	local model = prompt.Parent and prompt.Parent.Parent
+	local npcId = model and model:GetAttribute("NpcId")
+	if not st or not model or not npcId or not playerNearVillager(player, model) then
 		return
 	end
 
-	st.conversed[key] = true
-	local reward = math.floor(Config.baseClickPower(st.level) * 8) + 25
-	st.coins = math.min(st.coins + reward, 1e15)
-	advanceQuest(st, "talk", 1)
-	sendState(player)
-	popupRemote:FireClient(player, talkLines[math.random(#talkLines)] .. " (+" .. reward .. " coins)")
+	st.activeTalkNpc = npcId
+	st.activeTalkExpires = os.clock() + TALK_TIMEOUT
+	talkRemote:FireClient(player, "Open", npcId, model:GetAttribute("VillagerName") or "Villager",
+		not st.moneyTried[npcId])
+end)
+
+talkRemote.OnServerEvent:Connect(function(player, action, npcId, amount)
+	local st = states[player]
+	if not st or type(action) ~= "string" or type(npcId) ~= "string" then
+		return
+	end
+	if action == "Close" then
+		if st.activeTalkNpc == npcId then
+			st.activeTalkNpc = nil
+			st.activeTalkExpires = nil
+		end
+		return
+	end
+	if st.activeTalkNpc ~= npcId or os.clock() > (st.activeTalkExpires or 0) then
+		return
+	end
+
+	local model = findVillager(npcId)
+	if not model or not playerNearVillager(player, model) then
+		st.activeTalkNpc = nil
+		st.activeTalkExpires = nil
+		return
+	end
+	st.activeTalkExpires = os.clock() + TALK_TIMEOUT
+	local name = model:GetAttribute("VillagerName") or "Villager"
+
+	if action == "Name" then
+		if not st.conversed[npcId] then
+			st.conversed[npcId] = true
+			advanceQuest(st, "talk", 1)
+			sendState(player)
+		end
+		talkRemote:FireClient(player, "Reply", "My name is " .. name .. ".", not st.moneyTried[npcId])
+		return
+	end
+
+	if action == "Money" then
+		local odds = MONEY_OFFERS[amount]
+		if not odds then
+			return
+		end
+		if st.moneyTried[npcId] then
+			talkRemote:FireClient(player, "Reply", "I have already answered your request.", false)
+			return
+		end
+		st.moneyTried[npcId] = true
+		local success = math.random() < odds
+		if success then
+			awardCoins(st, amount, false)
+			sendState(player)
+			talkRemote:FireClient(player, "Reply", "You received " .. amount .. " coins!", false)
+		else
+			talkRemote:FireClient(player, "Reply", "Sorry, I can't spare that today.", false)
+		end
+	end
 end)
 
 ---------------------------------------------------------------------

@@ -64,10 +64,10 @@ local function ball(parent, size, cf, color, material)
 end
 
 local function lamp(parent, cf)
-	local glow = ball(parent, Vector3.new(1.1, 1.1, 1.1), cf, WARM, Enum.Material.Neon)
+	local glow = ball(parent, Vector3.new(0.8, 0.8, 0.8), cf, WARM, Enum.Material.Neon)
 	local light = Instance.new("PointLight")
-	light.Brightness = 3
-	light.Range = 28
+	light.Brightness = 0.65
+	light.Range = 16
 	light.Color = WARM
 	light.Parent = glow
 	return glow
@@ -86,30 +86,34 @@ end
 -- Питомцы и украшения
 ---------------------------------------------------------------------
 
--- Собака: маленькая модель, которая бежит за игроком по двору.
+-- A small, ground-level dog that follows the player around the plot.
 local function dogStart(base)
-	return base * CFrame.new(9, 0, 12)
+	return base * CFrame.new(8, 0, 12)
 end
 
 local function spawnDog(model, base, player)
 	local dog = Instance.new("Model")
 	dog.Name = "Dog"
-
-	local body = part(dog, Vector3.new(1.6, 1.1, 2.6), dogStart(base), FUR, Enum.Material.Fabric)
+	local start = dogStart(base)
+	local body = part(dog, Vector3.new(1.45, 0.82, 1.9), start * CFrame.new(0, 0.62, 0), FUR, Enum.Material.SmoothPlastic)
 	body.Name = "Body"
 	dog.PrimaryPart = body
-	local head = ball(dog, Vector3.new(1.3, 1.3, 1.3), base * CFrame.new(0, 1.3, 1.5), FUR, Enum.Material.Fabric)
-	head.Name = "Head"
-	ball(dog, Vector3.new(0.5, 0.5, 0.5), base * CFrame.new(0, 1.35, 2.15), WOOD_DARK, Enum.Material.SmoothPlastic)
-	for _, x in ipairs({ -0.55, 0.55 }) do
-		for _, z in ipairs({ -0.85, 0.85 }) do
-			part(dog, Vector3.new(0.4, 1.5, 0.4), base * CFrame.new(x, 0, z), FUR, Enum.Material.Fabric)
+
+	ball(dog, Vector3.new(0.95, 0.9, 0.95), start * CFrame.new(0, 0.82, -0.95), FUR, Enum.Material.SmoothPlastic).Name = "Head"
+	ball(dog, Vector3.new(0.56, 0.42, 0.5), start * CFrame.new(0, 0.57, -1.5), FUR2, Enum.Material.SmoothPlastic).Name = "Muzzle"
+	ball(dog, Vector3.new(0.22, 0.22, 0.22), start * CFrame.new(0, 0.72, -1.75), WOOD_DARK, Enum.Material.SmoothPlastic).Name = "Nose"
+	for _, x in ipairs({ -0.22, 0.22 }) do
+		ball(dog, Vector3.new(0.12, 0.12, 0.08), start * CFrame.new(x, 0.95, -1.42), WOOD_DARK, Enum.Material.SmoothPlastic)
+		ball(dog, Vector3.new(0.22, 0.38, 0.22), start * CFrame.new(x * 1.5, 1.28, -0.93), FUR, Enum.Material.SmoothPlastic)
+	end
+	for _, x in ipairs({ -0.48, 0.48 }) do
+		for _, z in ipairs({ -0.55, 0.55 }) do
+			part(dog, Vector3.new(0.34, 0.55, 0.34), start * CFrame.new(x, 0.28, z), FUR, Enum.Material.SmoothPlastic)
 		end
 	end
-	part(dog, Vector3.new(0.25, 0.25, 1.1), base * CFrame.new(0, 1.2, -1.6), FUR, Enum.Material.Fabric)
+	part(dog, Vector3.new(0.18, 0.18, 0.85), start * CFrame.new(0, 0.88, 1.22) * CFrame.Angles(math.rad(-18), 0, 0), FUR, Enum.Material.SmoothPlastic)
 	dog.Parent = model
 
-	-- Бежит к игроку, держась на расстоянии пары шагов.
 	local conn
 	conn = RunService.Heartbeat:Connect(function(dt)
 		if not dog.Parent or not player.Parent then
@@ -118,16 +122,14 @@ local function spawnDog(model, base, player)
 		end
 		local char = player.Character
 		local hrp = char and char:FindFirstChild("HumanoidRootPart")
-		local targetCF = base
+		local targetCF = CFrame.new(start.Position + Vector3.new(0, 0.62, 0))
 		if hrp then
-			local target = hrp.Position - hrp.CFrame.LookVector * 6
-			targetCF = CFrame.new(Vector3.new(target.X, base.Position.Y, target.Z))
-			targetCF = CFrame.new(targetCF.Position, Vector3.new(hrp.Position.X, targetCF.Position.Y, hrp.Position.Z))
+			local target = hrp.Position - hrp.CFrame.LookVector * 4
+			local targetPosition = Vector3.new(target.X, base.Position.Y + 0.62, target.Z)
+			targetCF = CFrame.lookAt(targetPosition, Vector3.new(hrp.Position.X, targetPosition.Y, hrp.Position.Z))
 		end
 		local current = dog:GetPivot()
-		local goal = targetCF * CFrame.new(0, 0.9, 0)
-		local newCF = current:Lerp(goal, math.clamp(dt * 2.2, 0, 1))
-		dog:PivotTo(newCF)
+		dog:PivotTo(current:Lerp(targetCF, math.clamp(dt * 3.5, 0, 1)))
 	end)
 	return dog
 end
@@ -135,13 +137,21 @@ end
 local function spawnCat(model, base)
 	local cat = Instance.new("Model")
 	cat.Name = "Cat"
-	local body = part(cat, Vector3.new(1.2, 0.9, 2), base * CFrame.new(0, 0.75, 0), FUR2, Enum.Material.Fabric)
+	local body = part(cat, Vector3.new(1.25, 0.78, 1.65), base * CFrame.new(0, 0.55, 0), FUR2, Enum.Material.SmoothPlastic)
 	body.Name = "Body"
 	cat.PrimaryPart = body
-	ball(cat, Vector3.new(1.1, 1.1, 1.1), base * CFrame.new(0, 1.3, 1.1), FUR2, Enum.Material.Fabric).Name = "Head"
-	ball(cat, Vector3.new(0.25, 0.25, 0.25), base * CFrame.new(-0.3, 1.55, 1.5), WOOD_DARK, Enum.Material.SmoothPlastic)
-	ball(cat, Vector3.new(0.25, 0.25, 0.25), base * CFrame.new(0.3, 1.55, 1.5), WOOD_DARK, Enum.Material.SmoothPlastic)
-	part(cat, Vector3.new(0.3, 0.3, 0.3), base * CFrame.new(0, 1.05, 1.65), Color3.fromRGB(214, 132, 140), Enum.Material.SmoothPlastic)
+	ball(cat, Vector3.new(0.88, 0.82, 0.84), base * CFrame.new(0, 0.72, -0.82), FUR2, Enum.Material.SmoothPlastic).Name = "Head"
+	for _, x in ipairs({ -0.26, 0.26 }) do
+		ball(cat, Vector3.new(0.3, 0.42, 0.22), base * CFrame.new(x, 1.2, -0.82), FUR2, Enum.Material.SmoothPlastic)
+		ball(cat, Vector3.new(0.12, 0.12, 0.08), base * CFrame.new(x, 0.8, -1.24), WOOD_DARK, Enum.Material.SmoothPlastic)
+	end
+	ball(cat, Vector3.new(0.18, 0.14, 0.14), base * CFrame.new(0, 0.58, -1.28), Color3.fromRGB(214, 132, 140), Enum.Material.SmoothPlastic)
+	for _, x in ipairs({ -0.42, 0.42 }) do
+		for _, z in ipairs({ -0.48, 0.48 }) do
+			ball(cat, Vector3.new(0.34, 0.25, 0.38), base * CFrame.new(x, 0.15, z), FUR2, Enum.Material.SmoothPlastic)
+		end
+	end
+	part(cat, Vector3.new(0.16, 0.16, 1), base * CFrame.new(0, 0.72, 1.18) * CFrame.Angles(math.rad(-22), 0, 0), FUR, Enum.Material.SmoothPlastic)
 	cat.Parent = model
 end
 
@@ -172,28 +182,28 @@ function Build.house(model, st, base)
 	local level = st.level
 	local up = st.up or {}
 	local shop = st.shop or {}
-	local mag = 0.4 + (level - 1) * (0.6 / (Config.MAX_LEVEL - 1))
+	local earlyGrowth = math.min(level - 1, 14) * (0.6 / 14)
+	local lateGrowth = math.max(0, level - 15) * (0.15 / 35)
+	local mag = 0.4 + earlyGrowth + lateGrowth
 
 	local w, d, h = 24 * mag, 18 * mag, 10 * mag
-	local t = 0.7 * mag
 	local frontZ = d / 2
 	local floorY = 0.9 * mag
 	local roofColor = (level >= 10) and ROOF_GOLD or ROOF
 	local winT = 0.28 * mag
 	local glowT = 0.1 * mag
 
-	-- Газон и дорожка от крыльца наружу.
-	part(model, Vector3.new(58, 0.12, 68), base * CFrame.new(0, 0.06, 0), GRASS, Enum.Material.Grass)
+	-- A path leads outward from the porch; the island grass is the yard surface.
 	for i = 1, 6 do
 		part(model, Vector3.new(3.4 * mag, 0.1, 2.8 * mag),
 			base * CFrame.new(0, 0.13, frontZ + (6.2 * mag) + (i - 1) * 3 * mag), STONE2, Enum.Material.Concrete)
 	end
 
 	-- Фундамент на земле, ступень соединяет его с крыльцом.
-	local foundation = part(model, Vector3.new(w + 1.6 * mag, floorY, d + 1.6 * mag),
+	local foundation = part(model, Vector3.new(w, floorY, d),
 		base * CFrame.new(0, floorY / 2, 0), STONE, Enum.Material.Concrete)
 	foundation.CanCollide = true
-	local stepH = floorY
+	local stepH = floorY + 0.15 * mag
 	part(model, Vector3.new(5 * mag, stepH, 1.4 * mag),
 		base * CFrame.new(0, stepH / 2, frontZ + 4.1 * mag), STONE2, Enum.Material.Concrete).CanCollide = true
 
@@ -203,18 +213,7 @@ function Build.house(model, st, base)
 	body.CanCollide = true
 	local bodyTop = floorY + h
 
-	-- Угловые балки, цоколь и карниз вровень с гранями.
-	for sx = -1, 1, 2 do
-		for sz = -1, 1, 2 do
-			part(model, Vector3.new(t, h, t),
-				base * CFrame.new(sx * (w / 2 - t / 2), bodyY, sz * (d / 2 - t / 2)), WOOD_DARK, Enum.Material.Wood)
-		end
-	end
-	part(model, Vector3.new(w + 0.4 * mag, 0.5 * mag, d + 0.4 * mag),
-		base * CFrame.new(0, floorY + 0.25 * mag, 0), WOOD_DARK, Enum.Material.Wood)
-	part(model, Vector3.new(w + 0.4 * mag, 0.4 * mag, d + 0.4 * mag),
-		base * CFrame.new(0, bodyTop - 0.2 * mag, 0), WOOD_DARK, Enum.Material.Wood)
-
+	-- Keep the outer walls as clean, uninterrupted faces for the doors and windows.
 	-- Окна: рама к стене, стекло к раме.
 	local winY = floorY + h * 0.58
 	for _, x in ipairs({ -w * 0.3, 0, w * 0.3 }) do
@@ -245,10 +244,10 @@ function Build.house(model, st, base)
 	part(model, Vector3.new(4.6 * mag, 0.3 * mag, porchD),
 		base * CFrame.new(0, porchY, frontZ + porchD / 2), WOOD, Enum.Material.Wood).CanCollide = true
 	for sx = -1, 1, 2 do
-		part(model, Vector3.new(0.4 * mag, 4 * mag, 0.4 * mag),
+		part(model, Vector3.new(0.4 * mag, 3.7 * mag, 0.4 * mag),
 			base * CFrame.new(sx * 1.9 * mag, porchY + 2 * mag, frontZ + porchD), WOOD, Enum.Material.Wood).CanCollide = true
 	end
-	part(model, Vector3.new(5.2 * mag, 0.3 * mag, porchD + 0.6 * mag),
+	part(model, Vector3.new(5.2 * mag, 0.3 * mag, porchD),
 		base * CFrame.new(0, porchY + 4 * mag, frontZ + porchD / 2), roofColor, Enum.Material.Slate).CanCollide = true
 
 	-- Цветники по сторонам от входа.
@@ -282,12 +281,6 @@ function Build.house(model, st, base)
 	if level >= 3 then
 		local uY = roofTop + uh / 2
 		part(model, Vector3.new(uw, uh, ud), base * CFrame.new(0, uY, 0), WALL2, Enum.Material.Plaster).CanCollide = true
-		for sx = -1, 1, 2 do
-			for sz = -1, 1, 2 do
-				part(model, Vector3.new(t, uh, t),
-					base * CFrame.new(sx * (uw / 2 - t / 2), uY, sz * (ud / 2 - t / 2)), WOOD_DARK, Enum.Material.Wood)
-			end
-		end
 		local uTop = roofTop + uh
 		part(model, Vector3.new(uw + 1.2 * mag, slabH, ud + 1.2 * mag),
 			base * CFrame.new(0, uTop + slabH / 2, 0), roofColor, Enum.Material.Slate)
@@ -335,10 +328,10 @@ function Build.house(model, st, base)
 		local gw, gd, gh = 9 * mag, 10 * mag, 5 * mag
 		local gx = w / 2 + gw / 2
 		local gBase = base * CFrame.new(gx, 0, -d * 0.1)
-		part(model, Vector3.new(gw + 1 * mag, floorY, gd + 1 * mag),
+		part(model, Vector3.new(gw, floorY, gd),
 			gBase * CFrame.new(0, floorY / 2, 0), STONE, Enum.Material.Concrete)
 		part(model, Vector3.new(gw, gh, gd), gBase * CFrame.new(0, floorY + gh / 2, 0), WALL2, Enum.Material.Plaster)
-		part(model, Vector3.new(gw + 1.2 * mag, 0.4 * mag, gd + 1.2 * mag),
+		part(model, Vector3.new(gw, 0.4 * mag, gd),
 			gBase * CFrame.new(0, floorY + gh + 0.2 * mag, 0), roofColor, Enum.Material.Slate)
 		part(model, Vector3.new(gw * 0.62, gh * 0.7, winT),
 			gBase * CFrame.new(0, floorY + gh * 0.38, gd / 2 + winT / 2), WOOD_DARK, Enum.Material.Wood)
@@ -418,13 +411,15 @@ function Build.house(model, st, base)
 
 	-- Магазин: статуя, флаг, кот и собака.
 	for i = 1, (shop.statue or 0) do
-		spawnStatue(model, base * CFrame.new(-(w / 2 + 13 * mag) - (i - 1) * 6, 0, frontZ + 6), i)
+		local statueX = -(w / 2 + 3 * mag)
+		local statueZ = frontZ + (5 + (i - 1) * 5.2) * mag
+		spawnStatue(model, base * CFrame.new(statueX, 0, statueZ), i)
 	end
 	if (shop.flag or 0) > 0 then
 		spawnFlag(model, base, roofTop + slabH, level)
 	end
 	if (shop.cat or 0) > 0 then
-		spawnCat(model, base * CFrame.new(3.2 * mag, floorY + 0.15 * mag, frontZ + porchD * 0.6))
+		spawnCat(model, base * CFrame.new(3.2 * mag, 0, frontZ + porchD * 0.6))
 	end
 	if (shop.dog or 0) > 0 and st.player then
 		spawnDog(model, base, st.player)
